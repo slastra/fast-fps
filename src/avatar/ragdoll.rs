@@ -70,13 +70,7 @@ pub fn knock(weapon: WeaponKind) -> f32 {
     }
 }
 
-pub fn spawn(
-    commands: &mut Commands,
-    list: &mut Ragdolls,
-    rig: &AvatarRig,
-    meshes: &mut Assets<Mesh>,
-    death: Death,
-) {
+pub fn spawn(commands: &mut Commands, list: &mut Ragdolls, rig: &AvatarRig, death: Death) {
     let mut rng = rand::rng();
     let frames = death.frames;
 
@@ -197,8 +191,7 @@ pub fn spawn(
                 TransformInterpolation,
             ))
             .with_children(|body| {
-                let mut seeded = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(7);
-                weapon::spawn_gun(body, held, meshes, &material, &mut seeded);
+                weapon::spawn_gun(body, held, &material);
             })
             .id();
         parts.push(dropped);

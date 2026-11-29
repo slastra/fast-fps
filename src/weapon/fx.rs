@@ -54,6 +54,9 @@ struct Tracer {
 struct Spark {
     velocity: Vec3,
     life: f32,
+    /// 1 for a bullet's sparks; smaller ones also fall slower, so they
+    /// arc the same way.
+    size: f32,
 }
 
 /// A bullet hole; the number is how long it has left.
@@ -141,7 +144,7 @@ pub fn impact(
     } else {
         fx.spark_mat.clone()
     };
-    spray(commands, fx, at, normal, count, material, rng);
+    spray(commands, fx, at, normal, count, material, 1.0, rng);
     if flesh {
         return;
     }
@@ -174,7 +177,15 @@ pub fn impact(
 /// Sparks flying off a surface.
 pub fn sparks(commands: &mut Commands, fx: &FxAssets, at: Vec3, normal: Vec3, rng: &mut StdRng) {
     let normal = normal.try_normalize().unwrap_or(Vec3::Y);
-    spray(commands, fx, at, normal, 8, fx.spark_mat.clone(), rng);
+    spray(commands, fx, at, normal, 8, fx.spark_mat.clone(), 1.0, rng);
+}
+
+/// The flash of a flintlock's pan, a hand's width from your eye: sparks a
+/// quarter the size and speed of a bullet's, so they flare by the lock
+/// instead of streaking across the screen.
+pub fn pan_flash(commands: &mut Commands, fx: &FxAssets, at: Vec3, up: Vec3, rng: &mut StdRng) {
+    let up = up.try_normalize().unwrap_or(Vec3::Y);
+    spray(commands, fx, at, up, 6, fx.spark_mat.clone(), 0.2, rng);
 }
 
 fn spray(
@@ -184,6 +195,7 @@ fn spray(
     normal: Vec3,
     count: usize,
     material: Handle<StandardMaterial>,
+    scale: f32,
     rng: &mut StdRng,
 ) {
     for _ in 0..count {
@@ -192,14 +204,16 @@ fn spray(
             rng.random_range(-1.0..1.0),
             rng.random_range(-1.0..1.0),
         );
-        let velocity = (normal * 1.2 + random).normalize_or_zero() * rng.random_range(2.0..6.0);
+        let velocity =
+            (normal * 1.2 + random).normalize_or_zero() * rng.random_range(2.0..6.0) * scale;
         commands.spawn((
             Mesh3d(fx.spark.clone()),
             MeshMaterial3d(material.clone()),
-            Transform::from_translation(at + normal * 0.03),
+            Transform::from_translation(at + normal * 0.03 * scale).with_scale(Vec3::splat(scale)),
             Spark {
                 velocity,
                 life: rng.random_range(0.2..0.45),
+                size: scale,
             },
             no_shadow(),
         ));
@@ -347,9 +361,9 @@ fn move_sparks(
             commands.entity(entity).despawn();
             continue;
         }
-        spark.velocity.y -= 12.0 * dt;
+        spark.velocity.y -= 12.0 * spark.size * dt;
         transform.translation += spark.velocity * dt;
-        transform.scale = Vec3::splat((spark.life / 0.3).clamp(0.2, 1.0));
+        transform.scale = Vec3::splat((spark.life / 0.3).clamp(0.2, 1.0) * spark.size);
     }
 }
 

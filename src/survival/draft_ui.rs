@@ -1,6 +1,6 @@
 //! The draft as players see it: three cards in the Relic style, tall like a
 //! tarot deck and framed in their rarity's metal (worn stone, steel, gold
-//! that shimmers). Each has a picture (the gun's HUD icon, an ammo round, an
+//! that shimmers). Each has a picture (the gun's portrait in color, an ammo round, an
 //! emblem), what kind of card it is, its name in Cinzel, what it does, and
 //! at the foot how far a gun's levels go or which combo an ammo would make.
 //! Keys 1-3 take one; the taken card lifts for a moment before they go.
@@ -16,7 +16,7 @@ use super::{
 use crate::{
     hud::{HudFont, TEXT},
     net::WeaponMods,
-    weapon::{ICON_ASPECT, WeaponIcons, WeaponKind},
+    weapon::{RENDER_ASPECT, WeaponKind, WeaponRenders},
 };
 
 /// How long the taken card stays up, lifted, after it's taken.
@@ -358,6 +358,7 @@ fn spawn(mut commands: Commands, hud: Res<HudFont>, card_font: Res<CardFont>) {
                                         ..default()
                                     },
                                     BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+                                    ZIndex(1),
                                 ))
                                 .with_child((
                                     Tag(i),
@@ -368,8 +369,9 @@ fn spawn(mut commands: Commands, hud: Res<HudFont>, card_font: Res<CardFont>) {
                                 art.spawn((
                                     Gun(i),
                                     Node {
-                                        width: px(160),
-                                        height: px(160.0 / ICON_ASPECT),
+                                        width: px(152),
+                                        height: px(152.0 / RENDER_ASPECT),
+                                        margin: UiRect::top(px(8)),
                                         display: Display::None,
                                         ..default()
                                     },
@@ -497,7 +499,7 @@ fn show(
     time: Res<Time>,
     me: Res<Me>,
     taken: Res<Taken>,
-    icons: Option<Res<WeaponIcons>>,
+    icons: Option<Res<WeaponRenders>>,
     art: Option<Res<CardArt>>,
     mut last: Local<Vec<u8>>,
     mut row: Single<&mut Visibility, With<Row>>,

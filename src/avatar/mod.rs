@@ -93,7 +93,6 @@ fn damaged(
     mut avatars: Query<(&AvatarRig, &mut AvatarAnim, Option<&Loadout>, Has<Mob>)>,
     mut commands: Commands,
     mut ragdolls: ResMut<ragdoll::Ragdolls>,
-    mut meshes: ResMut<Assets<Mesh>>,
 ) {
     for hit in hits.read() {
         let Ok((rig, mut anim, loadout, mob)) = avatars.get_mut(hit.target) else {
@@ -115,7 +114,6 @@ fn damaged(
                 &mut commands,
                 &mut ragdolls,
                 rig,
-                &mut meshes,
                 ragdoll::Death {
                     frames,
                     gun,

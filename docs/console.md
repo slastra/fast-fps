@@ -75,6 +75,8 @@ commands run at startup.
 | `fire_hold <seconds> [alt]` | Hold the left (or right) button: charge a grenade for that long. |
 | `pos` | Print your position and view angles. |
 | `echo <text>`, `clear`, `help` | Print text, clear the console, list commands. |
+| `showgun <weapon\|off>` | A weapon's color portrait (its picture on survival's cards), full size. |
+| `inspect <weapon\|off> [left\|right\|below\|above\|front\|back]` | A weapon's model filling the screen, straight on from one side, in an even light: for checking a model. |
 | `perf_reset` | Start a performance measurement. |
 | `perf [label]` | Print frame, CPU and GPU times since `perf_reset`. |
 | `vid_fullscreen <0\|1>` | Borderless fullscreen on the current display. |

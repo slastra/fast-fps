@@ -31,7 +31,7 @@ pub struct Explosions {
 
 #[derive(Resource)]
 struct BlastAssets {
-    grenade: Vec<(Mesh3d, Transform)>,
+    grenade: Mesh3d,
     grenade_mat: MeshMaterial3d<StandardMaterial>,
     flash: Handle<Mesh>,
     flash_mat: Handle<StandardMaterial>,
@@ -93,10 +93,7 @@ fn make_assets(
 ) {
     let mut rng = StdRng::seed_from_u64(77);
     let model = super::models::model(WeaponKind::Grenade);
-    let grenade = super::models::build(&model, &mut meshes, &mut rng)
-        .into_iter()
-        .map(|(mesh, transform, _)| (mesh, transform))
-        .collect();
+    let grenade = Mesh3d(meshes.add(super::models::build(model, &mut rng).whole()));
     let puff = lowpoly::facet(
         Sphere::new(1.0).mesh().ico(1).unwrap(),
         Color::srgb(0.55, 0.53, 0.5),
@@ -152,9 +149,7 @@ fn dress_grenades(
                 Transform::from_translation(at),
             ))
             .with_children(|grenade| {
-                for (mesh, part) in &assets.grenade {
-                    grenade.spawn((mesh.clone(), assets.grenade_mat.clone(), *part));
-                }
+                grenade.spawn((assets.grenade.clone(), assets.grenade_mat.clone()));
             });
     }
 }

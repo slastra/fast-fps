@@ -130,6 +130,148 @@ fn soup(triangles: &[[Vec3; 3]], center: Vec3) -> Mesh {
     .with_computed_flat_normals()
 }
 
+/// A mesh from triangles wound as given (counter-clockwise seen from
+/// outside), for shapes that aren't convex.
+fn wound(triangles: &[[Vec3; 3]]) -> Mesh {
+    let out: Vec<[f32; 3]> = triangles
+        .iter()
+        .flat_map(|t| t.map(|p| p.to_array()))
+        .collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, out)
+    .with_computed_flat_normals()
+}
+
+/// `[a, b, c]`, ordered so the triangle faces `toward`.
+fn facing(a: Vec3, b: Vec3, c: Vec3, toward: Vec3) -> [Vec3; 3] {
+    if (b - a).cross(c - a).dot(toward) >= 0.0 {
+        [a, b, c]
+    } else {
+        [a, c, b]
+    }
+}
+
+/// Cut a counter-clockwise polygon (which may be concave) into triangles.
+fn ears(poly: &[Vec2]) -> Vec<[usize; 3]> {
+    let mut left: Vec<usize> = (0..poly.len()).collect();
+    let mut out = Vec::new();
+    let inside = |p: Vec2, a: Vec2, b: Vec2, c: Vec2| {
+        (b - a).perp_dot(p - a) > 0.0
+            && (c - b).perp_dot(p - b) > 0.0
+            && (a - c).perp_dot(p - c) > 0.0
+    };
+    while left.len() > 3 {
+        let m = left.len();
+        let ear = (0..m).find(|&k| {
+            let (a, b, c) = (left[(k + m - 1) % m], left[k], left[(k + 1) % m]);
+            let (pa, pb, pc) = (poly[a], poly[b], poly[c]);
+            (pb - pa).perp_dot(pc - pb) > 1e-9
+                && !left
+                    .iter()
+                    .any(|&j| j != a && j != b && j != c && inside(poly[j], pa, pb, pc))
+        });
+        // A degenerate outline: take any corner, so this always ends.
+        let k = ear.unwrap_or(0);
+        out.push([left[(k + m - 1) % m], left[k], left[(k + 1) % m]]);
+        left.remove(k);
+    }
+    if left.len() == 3 {
+        out.push([left[0], left[1], left[2]]);
+    }
+    out
+}
+
+/// An outline drawn in the z-y plane (a gun's stock seen from the side),
+/// extruded across x to `width`, its two side edges beveled by `bevel`. The
+/// outline can be concave and wound either way.
+pub fn slab(outline: &[Vec2], width: f32, bevel: f32) -> Mesh {
+    let mut poly = outline.to_vec();
+    let area: f32 = (0..poly.len())
+        .map(|i| poly[i].perp_dot(poly[(i + 1) % poly.len()]))
+        .sum();
+    if area < 0.0 {
+        poly.reverse();
+    }
+    let n = poly.len();
+    let half = width / 2.0;
+    let bevel = bevel.min(half * 0.6).max(0.0);
+    // The same outline pulled in by the bevel, for the two flat sides.
+    let inner: Vec<Vec2> = (0..n)
+        .map(|i| {
+            let (prev, here, next) = (poly[(i + n - 1) % n], poly[i], poly[(i + 1) % n]);
+            let out = |d: Vec2| Vec2::new(d.y, -d.x).normalize_or_zero();
+            let (n1, n2) = (out(here - prev), out(next - here));
+            let miter = (n1 + n2).normalize_or_zero();
+            here - miter * bevel / miter.dot(n1).max(0.5)
+        })
+        .collect();
+    let at = |p: Vec2, x: f32| Vec3::new(x, p.y, p.x);
+    let mut tris = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let d = poly[j] - poly[i];
+        let out = Vec3::new(0.0, -d.x, d.y);
+        let flat = half - bevel;
+        let (a, b, c, e) = (
+            at(poly[i], -flat),
+            at(poly[i], flat),
+            at(poly[j], flat),
+            at(poly[j], -flat),
+        );
+        tris.push(facing(a, b, c, out));
+        tris.push(facing(a, c, e, out));
+        if bevel > 0.0 {
+            for side in [-1.0, 1.0] {
+                let toward = out.normalize_or_zero() + Vec3::X * side;
+                let (a, b, c, e) = (
+                    at(poly[i], side * flat),
+                    at(poly[j], side * flat),
+                    at(inner[j], side * half),
+                    at(inner[i], side * half),
+                );
+                tris.push(facing(a, b, c, toward));
+                tris.push(facing(a, c, e, toward));
+            }
+        }
+    }
+    for [a, b, c] in ears(&inner) {
+        for side in [-1.0, 1.0] {
+            let x = side * half;
+            tris.push(facing(
+                at(inner[a], x),
+                at(inner[b], x),
+                at(inner[c], x),
+                Vec3::X * side,
+            ));
+        }
+    }
+    wound(&tris)
+}
+
+/// A tube along z with `sides` flat sides (one of them on top), `back`
+/// radius at +z and `front` radius at -z: a barrel, a taper, a scope's bell.
+pub fn tube(back: f32, front: f32, length: f32, sides: u32) -> Mesh {
+    let half = length / 2.0;
+    let ring = |r: f32, z: f32, k: u32| {
+        let a = (k as f32 + 0.5) / sides as f32 * TAU;
+        Vec3::new(r * a.cos(), r * a.sin(), z)
+    };
+    let mut tris = Vec::new();
+    for k in 0..sides {
+        let (b0, b1) = (ring(back, half, k), ring(back, half, k + 1));
+        let (f0, f1) = (ring(front, -half, k), ring(front, -half, k + 1));
+        let out = (b0 + b1 + f0 + f1).with_z(0.0);
+        tris.push(facing(b0, b1, f1, out));
+        tris.push(facing(b0, f1, f0, out));
+        tris.push(facing(Vec3::Z * half, b0, b1, Vec3::Z));
+        tris.push(facing(Vec3::NEG_Z * half, f0, f1, Vec3::NEG_Z));
+    }
+    wound(&tris)
+}
+
 /// Combine meshes into one. They must have the same attributes, which
 /// anything that has been through [`facet`] does.
 pub fn merge(parts: impl IntoIterator<Item = Mesh>) -> Mesh {
@@ -435,6 +577,55 @@ pub fn grid(size: f32, cells: u32, mut height: impl FnMut(f32, f32) -> f32) -> M
 mod tests {
     use super::*;
     use rand::SeedableRng;
+
+    /// The volume a closed mesh encloses. It only comes out right (and
+    /// positive) if every triangle faces outward.
+    fn volume(mesh: &Mesh) -> f32 {
+        positions(mesh)
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| t[0].dot(t[1].cross(t[2])) / 6.0)
+            .sum()
+    }
+
+    #[test]
+    fn a_concave_slab_is_closed_and_faces_outward() {
+        // An L, wound clockwise on purpose: area 3, extruded to 0.5.
+        let l = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(0.0, 2.0),
+            Vec2::new(1.0, 2.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(2.0, 1.0),
+            Vec2::new(2.0, 0.0),
+        ];
+        assert!((volume(&slab(&l, 0.5, 0.0)) - 1.5).abs() < 1e-4);
+        // Beveled, a little is shaved off the edges.
+        let beveled = volume(&slab(&l, 0.5, 0.05));
+        assert!(beveled > 1.4 && beveled < 1.5, "{beveled}");
+        let wide = positions(&slab(&l, 0.5, 0.05))
+            .iter()
+            .fold(0.0f32, |m, p| m.max(p.x.abs()));
+        assert!((wide - 0.25).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_tube_is_closed_and_tapers() {
+        // An eight-sided prism of radius 1: area 2 * sqrt(2).
+        let straight = volume(&tube(1.0, 1.0, 2.0, 8));
+        assert!(
+            (straight - 2.0 * 2.0 * 2f32.sqrt()).abs() < 1e-3,
+            "{straight}"
+        );
+        let cone = volume(&tube(1.0, 0.5, 2.0, 8));
+        assert!(cone > 0.0 && cone < straight);
+        // Flat on top: the highest point is below the radius.
+        let top = positions(&tube(1.0, 1.0, 2.0, 8))
+            .iter()
+            .fold(0.0f32, |m, p| m.max(p.y));
+        assert!(top < 0.93);
+    }
 
     #[test]
     fn beveled_box_fills_its_bounds_and_faces_outward() {

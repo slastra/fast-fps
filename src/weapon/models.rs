@@ -1,31 +1,136 @@
-//! Low-poly weapon models (guns, the knife, the grenade, the flintlock) built from boxes
-//! and cylinders.
+//! The kit weapon models are built from (guns, the knife, the grenade, the
+//! flintlock): boxes, tubes, balls and outlines drawn from the side and
+//! extruded. `armory.rs` has the models themselves.
 //!
 //! Model space is meters at full size, -Z forward, origin near the trigger.
-//! The same parts are used for the first-person view model (scaled toward the
-//! eye) and for the gun other players see in your hands.
+//! The same model is used for the first-person view model (scaled toward the
+//! eye), the gun other players see in your hands, the HUD icon and the
+//! picture on a card. A gun's parts are merged into one mesh (two, if
+//! something on it moves), so detail costs triangles, not entities.
 
-use bevy::prelude::*;
-use rand::rngs::StdRng;
+use std::{marker::PhantomData, sync::LazyLock};
 
-use super::WeaponKind;
+use bevy::{asset::uuid::Uuid, prelude::*};
+use rand::{SeedableRng, rngs::StdRng};
+
+use super::{WeaponKind, armory};
 use crate::lowpoly;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Shape {
     Box(Vec3),
-    /// Radius and length, along Z.
-    Cyl(f32, f32),
+    /// Radius at the back and at the front, length along Z, flat sides.
+    Tube(f32, f32, f32, u32),
+    /// An outline from the side, as (z, y) points, and its width across.
+    Slab(Vec<Vec2>, f32),
+    /// Radii along x, y and z.
+    Ball(Vec3),
 }
 
-#[derive(Clone, Copy)]
+/// A piece of a gun that moves on its own in the hands: the view model
+/// animates each about its pivot (`GunModel::pivots`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Piece {
+    /// The shotgun's forend, sliding back and forward after a shot.
+    Pump,
+    /// A pistol's slide, back with each shot.
+    Slide,
+    /// A charging or cocking handle.
+    Handle,
+    /// A bolt-action's bolt and handle.
+    Bolt,
+    /// A detachable magazine, dropped and replaced on a reload.
+    Mag,
+    /// A shell being loaded. Only seen while reloading.
+    Shell,
+    /// A flintlock's cock, holding the flint: it falls when the trigger is
+    /// pulled.
+    Cock,
+    /// The steel the flint strikes, which flips open to show the pan.
+    Frizzen,
+    /// The rod that rams a ball down a muzzle-loader's barrel.
+    Ramrod,
+}
+
+impl Piece {
+    /// Not part of the gun at rest, so left out of pictures and bodies.
+    pub fn stowed(self) -> bool {
+        self == Piece::Shell
+    }
+}
+
+#[derive(Clone)]
 pub struct Part {
     shape: Shape,
     at: Vec3,
+    /// Turned about x (nose up or down), then about z (rolled).
     tilt: f32,
+    roll: f32,
     color: Color,
-    /// Slides back after a shot (the shotgun's pump).
-    pub pump: bool,
+    /// Moves on its own, if it does.
+    moves: Option<Piece>,
+}
+
+impl Part {
+    /// Moves with the pump.
+    pub fn pump(self) -> Self {
+        self.moves(Piece::Pump)
+    }
+
+    /// Moves as `piece`.
+    pub fn moves(mut self, piece: Piece) -> Self {
+        self.moves = Some(piece);
+        self
+    }
+
+    /// Moved sideways (x is the gun's right).
+    pub fn x(mut self, x: f32) -> Self {
+        self.at.x += x;
+        self
+    }
+
+    /// Rolled about the barrel's axis, radians.
+    pub fn roll(mut self, roll: f32) -> Self {
+        self.roll = roll;
+        self
+    }
+}
+
+fn part(shape: Shape, at: [f32; 3], tilt: f32, color: Color) -> Part {
+    Part {
+        shape,
+        at: Vec3::from(at),
+        tilt,
+        roll: 0.0,
+        color,
+        moves: None,
+    }
+}
+
+/// A box of `size` at `at`, tilted nose-up by `tilt` radians.
+pub fn b(size: [f32; 3], at: [f32; 3], tilt: f32, color: Color) -> Part {
+    part(Shape::Box(Vec3::from(size)), at, tilt, color)
+}
+
+/// A cylinder along the barrel's axis.
+pub fn c(radius: f32, length: f32, at: [f32; 3], color: Color) -> Part {
+    part(Shape::Tube(radius, radius, length, 8), at, 0.0, color)
+}
+
+/// A tube that tapers from `back` radius to `front` radius.
+pub fn t(back: f32, front: f32, length: f32, at: [f32; 3], color: Color) -> Part {
+    part(Shape::Tube(back, front, length, 8), at, 0.0, color)
+}
+
+/// An outline drawn from the side as (z, y) points, `width` across.
+pub fn s(width: f32, outline: &[(f32, f32)], color: Color) -> Part {
+    let outline = outline.iter().map(|&(z, y)| Vec2::new(z, y)).collect();
+    part(Shape::Slab(outline, width), [0.0; 3], 0.0, color)
+}
+
+/// A faceted ball with these radii along x, y and z.
+pub fn ball(radii: [f32; 3], at: [f32; 3], color: Color) -> Part {
+    part(Shape::Ball(Vec3::from(radii)), at, 0.0, color)
 }
 
 pub struct GunModel {
@@ -34,209 +139,142 @@ pub struct GunModel {
     pub muzzle: Vec3,
     /// Where the view model rests relative to the eye, before scaling.
     pub rest: Vec3,
+    /// What each moving piece turns about, in model space. A piece that
+    /// only slides needn't have one.
+    pub pivots: Vec<(Piece, Vec3)>,
 }
 
-const METAL: Color = Color::srgb(0.11, 0.11, 0.13);
-const WORN: Color = Color::srgb(0.2, 0.2, 0.22);
-const WOOD: Color = Color::srgb(0.42, 0.22, 0.1);
-const DARK_WOOD: Color = Color::srgb(0.28, 0.15, 0.08);
-const POLYMER: Color = Color::srgb(0.07, 0.07, 0.08);
-const OLIVE: Color = Color::srgb(0.24, 0.27, 0.16);
-const STEEL: Color = Color::srgb(0.55, 0.57, 0.6);
-const DRAB: Color = Color::srgb(0.2, 0.24, 0.13);
-const BRASS: Color = Color::srgb(0.62, 0.45, 0.18);
-
-fn b(size: [f32; 3], at: [f32; 3], tilt: f32, color: Color) -> Part {
-    Part {
-        shape: Shape::Box(Vec3::from(size)),
-        at: Vec3::from(at),
-        tilt,
-        color,
-        pump: false,
+impl GunModel {
+    pub fn pivot(&self, piece: Piece) -> Vec3 {
+        self.pivots
+            .iter()
+            .find(|(p, _)| *p == piece)
+            .map_or(Vec3::ZERO, |(_, at)| *at)
     }
 }
 
-fn c(radius: f32, length: f32, at: [f32; 3], color: Color) -> Part {
-    Part {
-        shape: Shape::Cyl(radius, length),
-        at: Vec3::from(at),
-        tilt: 0.0,
-        color,
-        pump: false,
+/// A model's meshes: everything that stays put, in model space, and each
+/// moving piece, around its pivot.
+pub struct Built {
+    pub body: Mesh,
+    pub moving: Vec<Moving>,
+}
+
+pub struct Moving {
+    pub piece: Piece,
+    /// Where the piece's origin sits in model space.
+    pub pivot: Vec3,
+    pub mesh: Mesh,
+}
+
+impl Built {
+    /// One mesh of the gun at rest, for a gun that doesn't move its parts.
+    pub fn whole(self) -> Mesh {
+        let pieces = self
+            .moving
+            .into_iter()
+            .filter(|m| !m.piece.stowed())
+            .map(|m| m.mesh.transformed_by(Transform::from_translation(m.pivot)));
+        lowpoly::merge(std::iter::once(self.body).chain(pieces))
     }
 }
 
-fn pump(mut part: Part) -> Part {
-    part.pump = true;
-    part
+static MODELS: LazyLock<Vec<GunModel>> =
+    LazyLock::new(|| WeaponKind::ALL.into_iter().map(armory::model).collect());
+
+/// The model of `kind`.
+pub fn model(kind: WeaponKind) -> &'static GunModel {
+    &MODELS[kind.index()]
 }
 
-pub fn model(kind: WeaponKind) -> GunModel {
-    match kind {
-        WeaponKind::Ak => GunModel {
-            parts: vec![
-                b([0.075, 0.1, 0.36], [0.0, 0.0, -0.1], 0.0, METAL),
-                b([0.07, 0.03, 0.3], [0.0, 0.06, -0.1], 0.0, WORN),
-                c(0.018, 0.38, [0.0, 0.02, -0.45], METAL),
-                c(0.016, 0.22, [0.0, 0.058, -0.36], WORN),
-                b([0.074, 0.066, 0.2], [0.0, 0.005, -0.36], 0.0, WOOD),
-                b([0.015, 0.05, 0.02], [0.0, 0.06, -0.6], 0.0, METAL),
-                c(0.024, 0.05, [0.0, 0.02, -0.66], METAL),
-                b([0.05, 0.12, 0.075], [0.0, -0.1, -0.17], 0.15, WORN),
-                b([0.05, 0.11, 0.07], [0.0, -0.2, -0.14], 0.45, WORN),
-                b([0.045, 0.12, 0.06], [0.0, -0.09, 0.04], -0.35, DARK_WOOD),
-                b([0.06, 0.09, 0.24], [0.0, -0.03, 0.22], 0.08, WOOD),
-            ],
-            muzzle: Vec3::new(0.0, 0.02, -0.7),
-            rest: Vec3::new(0.2, -0.19, -0.38),
-        },
-        WeaponKind::Mp5 => GunModel {
-            parts: vec![
-                b([0.07, 0.085, 0.3], [0.0, 0.0, -0.08], 0.0, POLYMER),
-                b([0.03, 0.02, 0.22], [0.0, 0.052, -0.08], 0.0, METAL),
-                b([0.078, 0.072, 0.16], [0.0, -0.005, -0.3], 0.0, POLYMER),
-                c(0.015, 0.1, [0.0, 0.01, -0.42], METAL),
-                b([0.04, 0.05, 0.02], [0.0, 0.055, -0.36], 0.0, METAL),
-                b([0.04, 0.04, 0.03], [0.0, 0.06, 0.04], 0.0, METAL),
-                b([0.03, 0.13, 0.05], [0.0, -0.1, -0.13], 0.2, METAL),
-                b([0.03, 0.1, 0.05], [0.0, -0.2, -0.1], 0.5, METAL),
-                b([0.04, 0.11, 0.06], [0.0, -0.09, 0.04], -0.3, POLYMER),
-                b([0.01, 0.012, 0.18], [0.025, 0.0, 0.15], 0.0, METAL),
-                b([0.01, 0.012, 0.18], [-0.025, 0.0, 0.15], 0.0, METAL),
-                b([0.07, 0.08, 0.02], [0.0, -0.02, 0.25], 0.0, POLYMER),
-            ],
-            muzzle: Vec3::new(0.0, 0.01, -0.48),
-            rest: Vec3::new(0.19, -0.18, -0.36),
-        },
-        WeaponKind::Glock => GunModel {
-            parts: vec![
-                b([0.035, 0.045, 0.2], [0.0, 0.035, -0.06], 0.0, METAL),
-                b([0.033, 0.025, 0.17], [0.0, 0.0, -0.05], 0.0, POLYMER),
-                b([0.034, 0.12, 0.06], [0.0, -0.07, 0.03], -0.25, POLYMER),
-                b([0.01, 0.03, 0.05], [0.0, -0.025, -0.03], 0.0, POLYMER),
-                b([0.01, 0.012, 0.012], [0.0, 0.063, -0.15], 0.0, METAL),
-                b([0.02, 0.012, 0.012], [0.0, 0.063, 0.03], 0.0, METAL),
-            ],
-            muzzle: Vec3::new(0.0, 0.035, -0.17),
-            rest: Vec3::new(0.15, -0.14, -0.34),
-        },
-        WeaponKind::Shotgun => GunModel {
-            parts: vec![
-                b([0.07, 0.09, 0.26], [0.0, 0.0, -0.05], 0.0, METAL),
-                c(0.022, 0.6, [0.0, 0.03, -0.48], METAL),
-                c(0.018, 0.5, [0.0, -0.015, -0.42], WORN),
-                pump(b([0.078, 0.062, 0.18], [0.0, -0.02, -0.36], 0.0, WOOD)),
-                b([0.065, 0.1, 0.3], [0.0, -0.04, 0.24], 0.1, WOOD),
-                b([0.045, 0.09, 0.06], [0.0, -0.08, 0.06], -0.4, DARK_WOOD),
-                b([0.01, 0.01, 0.01], [0.0, 0.058, -0.76], 0.0, WORN),
-            ],
-            muzzle: Vec3::new(0.0, 0.03, -0.8),
-            rest: Vec3::new(0.2, -0.2, -0.4),
-        },
-        WeaponKind::Sniper => GunModel {
-            parts: vec![
-                b([0.07, 0.08, 0.3], [0.0, 0.0, -0.05], 0.0, METAL),
-                c(0.017, 0.75, [0.0, 0.02, -0.55], METAL),
-                c(0.025, 0.07, [0.0, 0.02, -0.94], METAL),
-                b([0.08, 0.07, 0.36], [0.0, -0.03, -0.33], 0.0, OLIVE),
-                b([0.075, 0.12, 0.2], [0.0, -0.05, 0.05], 0.0, OLIVE),
-                b([0.07, 0.12, 0.26], [0.0, -0.04, 0.28], 0.0, OLIVE),
-                b([0.06, 0.04, 0.16], [0.0, 0.04, 0.26], 0.0, OLIVE),
-                c(0.03, 0.32, [0.0, 0.1, -0.06], METAL),
-                c(0.042, 0.07, [0.0, 0.1, -0.25], METAL),
-                c(0.036, 0.05, [0.0, 0.1, 0.12], METAL),
-                b([0.02, 0.04, 0.03], [0.0, 0.06, -0.15], 0.0, METAL),
-                b([0.02, 0.04, 0.03], [0.0, 0.06, 0.04], 0.0, METAL),
-                b([0.03, 0.03, 0.03], [0.0, 0.14, -0.06], 0.0, WORN),
-                b([0.07, 0.014, 0.014], [0.05, 0.02, 0.03], 0.0, METAL),
-                b([0.022, 0.022, 0.022], [0.09, 0.02, 0.03], 0.0, WORN),
-                b([0.05, 0.06, 0.09], [0.0, -0.08, -0.05], 0.0, METAL),
-            ],
-            muzzle: Vec3::new(0.0, 0.02, -0.98),
-            rest: Vec3::new(0.2, -0.2, -0.42),
-        },
-        // A fighting knife held blade forward: grip at the origin.
-        WeaponKind::Knife => GunModel {
-            parts: vec![
-                b([0.006, 0.036, 0.19], [0.0, 0.004, -0.15], 0.0, STEEL),
-                b([0.005, 0.024, 0.05], [0.0, 0.009, -0.265], 0.12, STEEL),
-                b([0.007, 0.006, 0.16], [0.0, 0.022, -0.14], 0.0, WORN),
-                b([0.03, 0.05, 0.014], [0.0, 0.0, -0.05], 0.0, METAL),
-                b([0.026, 0.034, 0.11], [0.0, -0.002, 0.01], 0.0, POLYMER),
-                b([0.03, 0.036, 0.016], [0.0, -0.002, 0.07], 0.0, METAL),
-            ],
-            muzzle: Vec3::new(0.0, 0.01, -0.29),
-            rest: Vec3::new(0.17, -0.17, -0.3),
-        },
-        // An egg-shaped frag with its spoon and pin, held at the fingertips.
-        WeaponKind::Grenade => GunModel {
-            parts: vec![
-                c(0.034, 0.07, [0.0, 0.0, 0.0], DRAB),
-                c(0.026, 0.09, [0.0, 0.0, 0.0], DRAB),
-                c(0.014, 0.022, [0.0, 0.0, -0.052], WORN),
-                b([0.012, 0.008, 0.075], [0.0, 0.036, -0.012], 0.0, WORN),
-                b([0.022, 0.004, 0.022], [0.026, 0.0, -0.055], 0.0, STEEL),
-            ],
-            muzzle: Vec3::new(0.0, 0.0, -0.06),
-            rest: Vec3::new(0.16, -0.15, -0.3),
-        },
-        // An eighteenth-century dueling pistol: a long eight-sided barrel on a
-        // wooden stock, the lock on the right, and a swept-back grip with a
-        // brass cap.
-        WeaponKind::Flintlock => GunModel {
-            parts: vec![
-                c(0.013, 0.36, [0.0, 0.034, -0.21], METAL),
-                c(0.017, 0.022, [0.0, 0.034, -0.38], BRASS),
-                b([0.03, 0.026, 0.3], [0.0, 0.014, -0.17], 0.0, WOOD),
-                c(0.004, 0.27, [0.0, -0.004, -0.22], DARK_WOOD),
-                b([0.034, 0.04, 0.09], [0.0, 0.022, 0.0], 0.0, WOOD),
-                b([0.006, 0.03, 0.085], [0.018, 0.028, 0.0], 0.0, WORN),
-                b([0.014, 0.008, 0.02], [0.022, 0.044, -0.018], 0.0, BRASS),
-                b([0.008, 0.024, 0.008], [0.022, 0.054, -0.026], 0.25, STEEL),
-                b([0.008, 0.028, 0.01], [0.022, 0.056, 0.024], -0.5, METAL),
-                b([0.01, 0.008, 0.006], [0.022, 0.07, 0.018], 0.0, WORN),
-                b([0.03, 0.09, 0.042], [0.0, -0.025, 0.06], -0.8, WOOD),
-                b([0.036, 0.03, 0.046], [0.0, -0.06, 0.1], -0.8, BRASS),
-                b([0.006, 0.006, 0.065], [0.0, -0.022, -0.012], 0.0, BRASS),
-                b([0.004, 0.022, 0.006], [0.0, -0.008, -0.006], 0.25, METAL),
-            ],
-            muzzle: Vec3::new(0.0, 0.034, -0.395),
-            rest: Vec3::new(0.15, -0.14, -0.5),
-        },
+/// A weapon's full-size model as one mesh, shared by every body that carries
+/// or drops one. [`store_meshes`] puts it there at startup, so spawning a gun
+/// costs a handle, not a build.
+pub fn mesh(kind: WeaponKind) -> Handle<Mesh> {
+    const FIRST: u128 = 0x9a3c_51e0_7d24_4b8e_a6f1_0c5d_2e71_0000;
+    Handle::Uuid(Uuid::from_u128(FIRST + kind.index() as u128), PhantomData)
+}
+
+pub(super) fn store_meshes(mut meshes: ResMut<Assets<Mesh>>) {
+    let mut rng = StdRng::seed_from_u64(7);
+    for kind in WeaponKind::ALL {
+        let whole = build(model(kind), &mut rng).whole();
+        meshes
+            .insert(mesh(kind).id(), whole)
+            .expect("a fixed handle is always free");
     }
 }
 
-/// Faceted meshes and local transforms for every part of a gun.
-pub fn build(
-    model: &GunModel,
-    meshes: &mut Assets<Mesh>,
-    rng: &mut StdRng,
-) -> Vec<(Mesh3d, Transform, Part)> {
-    model
-        .parts
-        .iter()
-        .map(|part| {
-            let (mesh, rotation) = match part.shape {
-                Shape::Box(size) => (
-                    lowpoly::block(size, part.color, 0.1, rng),
-                    Quat::from_rotation_x(part.tilt),
-                ),
-                Shape::Cyl(radius, length) => (
-                    lowpoly::facet(
-                        Cylinder::new(radius, length).mesh().resolution(8).build(),
-                        part.color,
-                        0.1,
-                        rng,
-                    ),
-                    Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
-                ),
-            };
-            let mesh = Mesh3d(meshes.add(mesh));
-            (
-                mesh,
-                Transform::from_translation(part.at).with_rotation(rotation),
-                *part,
-            )
-        })
-        .collect()
+/// Faceted meshes for a gun, each face its own shade and the beveled edges
+/// lighter, as if worn.
+pub fn build(model: &GunModel, rng: &mut StdRng) -> Built {
+    let mut body = Vec::new();
+    let mut moving: Vec<(Piece, Vec<Mesh>)> = Vec::new();
+    for part in &model.parts {
+        let edges = |mesh: Mesh, flat: fn(Vec3) -> bool, rng: &mut StdRng| {
+            lowpoly::facet_with(mesh, rng, |_, normal, rng| {
+                let mut c = lowpoly::shade(part.color, 0.1, rng);
+                if !flat(normal) {
+                    for v in &mut c[..3] {
+                        *v *= 1.22;
+                    }
+                }
+                c
+            })
+        };
+        let mesh = match &part.shape {
+            Shape::Box(size) => lowpoly::block(*size, part.color, 0.1, rng),
+            Shape::Tube(back, front, length, sides) => lowpoly::facet(
+                lowpoly::tube(*back, *front, *length, *sides),
+                part.color,
+                0.1,
+                rng,
+            ),
+            Shape::Slab(outline, width) => {
+                let bevel = (width * 0.12).clamp(0.0015, 0.006);
+                // Flat: the two sides, and the wall around the outline.
+                edges(
+                    lowpoly::slab(outline, *width, bevel),
+                    |n| n.x.abs() > 0.95 || n.x.abs() < 0.05,
+                    rng,
+                )
+            }
+            Shape::Ball(radii) => lowpoly::facet(
+                Sphere::new(1.0)
+                    .mesh()
+                    .ico(1)
+                    .expect("a small ball")
+                    .scaled_by(*radii),
+                part.color,
+                0.12,
+                rng,
+            ),
+        };
+        let placed = mesh
+            .transformed_by(Transform::from_translation(part.at).with_rotation(
+                Quat::from_rotation_z(part.roll) * Quat::from_rotation_x(part.tilt),
+            ));
+        match part.moves {
+            Some(piece) => match moving.iter_mut().find(|(p, _)| *p == piece) {
+                Some((_, meshes)) => meshes.push(placed),
+                None => moving.push((piece, vec![placed])),
+            },
+            None => body.push(placed),
+        }
+    }
+    Built {
+        body: lowpoly::merge(body),
+        moving: moving
+            .into_iter()
+            .map(|(piece, meshes)| {
+                let pivot = model.pivot(piece);
+                Moving {
+                    piece,
+                    pivot,
+                    mesh: lowpoly::merge(meshes)
+                        .transformed_by(Transform::from_translation(-pivot)),
+                }
+            })
+            .collect(),
+    }
 }

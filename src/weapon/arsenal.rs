@@ -96,7 +96,6 @@ pub struct Arsenal {
     /// Zoom level index; 0 is unscoped.
     pub zoom: usize,
     pub buffered_click: f32,
-    pub kick: f32,
     pub flash: f32,
     pub bob: f32,
     pub since_pump: f32,
@@ -148,7 +147,6 @@ impl Default for Arsenal {
             inaccuracy: 0.0,
             zoom: 0,
             buffered_click: 0.0,
-            kick: 0.0,
             flash: 0.0,
             bob: 0.0,
             since_pump: 10.0,
@@ -248,7 +246,6 @@ impl Arsenal {
         self.reloading = 0.0;
         self.zoom = 0;
         self.spray = 0.0;
-        self.kick = 0.0;
         self.swing = Swing::None;
         self.swing_t = 1.0;
         self.charge = None;

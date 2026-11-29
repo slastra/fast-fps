@@ -467,7 +467,7 @@ pub fn spawn_with(
     if guns {
         let gun_material = MeshMaterial3d(material.clone());
         commands.entity(gun).with_children(|mount| {
-            weapon::spawn_avatar_guns(mount, meshes, &gun_material, &mut rng);
+            weapon::spawn_avatar_guns(mount, &gun_material);
         });
     }
 

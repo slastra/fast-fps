@@ -13,6 +13,8 @@ use crate::{
         VM_SCALE,
         arsenal::{Arsenal, HideViewModel, Swing},
         defs::WeaponKind,
+        handling::{self, Moment, PAN, Spring},
+        models::Piece,
     },
 };
 
@@ -22,8 +24,13 @@ pub struct GunRoot;
 #[derive(Component)]
 pub struct ViewGun(WeaponKind);
 
+/// A moving piece of a view model gun, sitting at `pivot` at rest.
 #[derive(Component)]
-pub struct PumpPart(Vec3);
+pub struct MovingPiece {
+    kind: WeaponKind,
+    piece: Piece,
+    pivot: Vec3,
+}
 
 #[derive(Component)]
 pub struct MuzzleFlash;
@@ -70,11 +77,7 @@ pub fn build_view_models(
     for kind in WeaponKind::ALL {
         let model = super::models::model(kind);
         muzzles[kind.index()] = (model.rest + model.muzzle) * VM_SCALE;
-        guns.push((
-            kind,
-            model.rest,
-            super::models::build(&model, &mut meshes, &mut rng),
-        ));
+        guns.push((kind, model.rest, super::models::build(model, &mut rng)));
     }
     commands.insert_resource(Muzzles(muzzles));
 
@@ -85,14 +88,26 @@ pub fn build_view_models(
             Visibility::default(),
         ))
         .with_children(|root| {
-            for (kind, _, parts) in guns {
+            for (kind, _, built) in guns {
                 root.spawn((ViewGun(kind), Transform::default(), Visibility::Hidden))
                     .with_children(|gun| {
-                        for (mesh, transform, part) in parts {
-                            let mut e = gun.spawn((mesh, material.clone(), transform, no_shadow()));
-                            if part.pump {
-                                e.insert(PumpPart(transform.translation));
-                            }
+                        gun.spawn((
+                            Mesh3d(meshes.add(built.body)),
+                            material.clone(),
+                            no_shadow(),
+                        ));
+                        for moving in built.moving {
+                            gun.spawn((
+                                MovingPiece {
+                                    kind,
+                                    piece: moving.piece,
+                                    pivot: moving.pivot,
+                                },
+                                Transform::from_translation(moving.pivot),
+                                Mesh3d(meshes.add(moving.mesh)),
+                                material.clone(),
+                                no_shadow(),
+                            ));
                         }
                     });
             }
@@ -126,15 +141,17 @@ pub fn animate_gun(
     muzzles: Res<Muzzles>,
     hidden: Res<HideViewModel>,
     mut root: Single<(&mut Transform, &mut Visibility), With<GunRoot>>,
-    mut guns: Query<(&ViewGun, &mut Visibility), Without<GunRoot>>,
-    mut pumps: Query<(&PumpPart, &mut Transform), Without<GunRoot>>,
+    mut guns: Query<(&ViewGun, &mut Visibility), (Without<GunRoot>, Without<MovingPiece>)>,
+    mut pieces: Query<(&MovingPiece, &mut Transform, &mut Visibility), Without<GunRoot>>,
+    mut spring: Local<Spring>,
+    mut last_shot: Local<f32>,
     mut flash: Single<
         (&mut Visibility, &mut Transform),
         (
             With<MuzzleFlash>,
             Without<GunRoot>,
             Without<ViewGun>,
-            Without<PumpPart>,
+            Without<MovingPiece>,
         ),
     >,
     mut light: Single<
@@ -143,7 +160,7 @@ pub fn animate_gun(
             With<MuzzleLight>,
             Without<GunRoot>,
             Without<MuzzleFlash>,
-            Without<PumpPart>,
+            Without<MovingPiece>,
         ),
     >,
 ) {
@@ -170,19 +187,41 @@ pub fn animate_gun(
             Visibility::Inherited
         });
 
-    arsenal.kick = (arsenal.kick - dt * 3.5).max(0.0);
-    let kick = arsenal.kick;
     let bob = Vec3::new(
         arsenal.bob.sin() * 0.012,
         (arsenal.bob * 2.0).sin().abs() * -0.01,
         0.0,
     ) * moving;
-    let reload_t = if arsenal.reloading > 0.0 {
-        (((1.0 - arsenal.reloading / arsenal.reload_secs(kind)) * std::f32::consts::PI).sin())
-            .max(0.0)
-    } else {
-        0.0
+    // Standing still, the gun breathes.
+    let still = 1.0 - moving;
+    let breath = time.elapsed_secs();
+    let sway = Vec3::new(
+        (breath * 0.7).sin() * 0.002,
+        (breath * 1.4).sin() * 0.0025,
+        0.0,
+    ) * still;
+
+    let reload_secs = arsenal.reload_secs(kind);
+    let def = kind.def();
+    let moment = Moment {
+        kind,
+        since_shot: arsenal.since_pump,
+        reload: (arsenal.reloading > 0.0 && reload_secs > 0.0)
+            .then(|| 1.0 - arsenal.reloading / reload_secs),
+        empty: arsenal.ammo[kind.index()] == 0,
+        priming: arsenal
+            .priming
+            .filter(|_| def.delay > 0.0)
+            .map(|left| 1.0 - left / def.delay),
     };
+    // Each shot kicks the spring, rolling left and right in turn.
+    if arsenal.since_pump < *last_shot {
+        let right = arsenal.fired[kind.index()].is_multiple_of(2);
+        spring.kick(handling::recoil(kind), right);
+    }
+    *last_shot = arsenal.since_pump;
+    spring.step(dt);
+    let (reload_at, reload_turn) = handling::reload_hold(&moment);
     let draw_secs = arsenal.draw_secs(kind);
     let draw_t = if draw_secs > 0.0 {
         arsenal.draw / draw_secs
@@ -195,11 +234,13 @@ pub fn animate_gun(
     let (swing_at, swing_turn) = swing_pose(&mut arsenal, dt);
     let target = (model_rest
         + bob
+        + sway
         + swing_at
+        + reload_at
         + Vec3::new(
             0.06 * holster_t,
-            -0.12 * reload_t - 0.25 * draw_t - 0.34 * holster_t,
-            0.05 * kick + 0.12 * holster_t,
+            -0.25 * draw_t - 0.34 * holster_t,
+            spring.at.x + 0.12 * holster_t,
         ))
         * VM_SCALE;
     // Swings are quick, so follow them more tightly.
@@ -210,15 +251,35 @@ pub fn animate_gun(
     };
     root.0.translation.smooth_nudge(&target, 30.0 * rate, dt);
     let rotation = swing_turn
-        * Quat::from_rotation_x(0.08 * kick - 0.7 * reload_t - 0.9 * draw_t - 1.0 * holster_t)
-        * Quat::from_rotation_z(0.5 * reload_t);
+        * reload_turn
+        * Quat::from_rotation_x(spring.at.y - 0.9 * draw_t - 1.0 * holster_t)
+        * Quat::from_rotation_z(spring.at.z);
     root.0.rotation.smooth_nudge(&rotation, 25.0 * rate, dt);
 
-    // Shotgun pump: slides back and forward after each shot.
-    let pump_t = ((arsenal.since_pump - 0.15) / 0.45).clamp(0.0, 1.0);
-    let pump_offset = (pump_t * std::f32::consts::PI).sin() * 0.09;
-    for (part, mut transform) in &mut pumps {
-        transform.translation = part.0 + Vec3::Z * pump_offset;
+    // The moving pieces: the current gun's where its moment puts them, the
+    // others at rest.
+    for (moving, mut transform, mut visibility) in &mut pieces {
+        let pose = if moving.kind == kind {
+            handling::piece(moving.piece, &moment)
+        } else {
+            handling::piece(
+                moving.piece,
+                &Moment {
+                    kind: moving.kind,
+                    since_shot: 10.0,
+                    reload: None,
+                    empty: false,
+                    priming: None,
+                },
+            )
+        };
+        transform.translation = moving.pivot + pose.offset;
+        transform.rotation = pose.turn;
+        visibility.set_if_neq(if pose.shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
 
     // Muzzle flash at the current weapon's muzzle (in GunRoot space).
@@ -233,6 +294,14 @@ pub fn animate_gun(
     flash.1.translation = muzzle + Vec3::Z * -0.1;
     light.1.translation = muzzle + Vec3::Z * -0.15;
     light.0.intensity = if lit { 60_000.0 } else { 0.0 };
+    // A flintlock's pan flares while the spark burns down to the charge.
+    if let Some(p) = moment.priming
+        && !lit
+    {
+        let flicker = 0.7 + 0.3 * (breath * 90.0).sin();
+        light.1.translation = PAN + Vec3::Y * 0.02;
+        light.0.intensity = 14_000.0 * flicker * (1.0 - 0.4 * p);
+    }
 }
 
 /// How long each swing takes, in seconds.
@@ -319,9 +388,7 @@ pub struct AvatarGun(WeaponKind);
 
 pub fn spawn_avatar_guns(
     parent: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
     material: &MeshMaterial3d<StandardMaterial>,
-    rng: &mut StdRng,
 ) {
     for kind in WeaponKind::ALL {
         parent
@@ -334,22 +401,17 @@ pub fn spawn_avatar_guns(
                     Visibility::Hidden
                 },
             ))
-            .with_children(|gun| spawn_gun(gun, kind, meshes, material, rng));
+            .with_children(|gun| spawn_gun(gun, kind, material));
     }
 }
 
-/// Spawn one full-size gun model's parts under `parent`.
+/// Spawn one full-size gun model under `parent`.
 pub fn spawn_gun(
     parent: &mut ChildSpawnerCommands,
     kind: WeaponKind,
-    meshes: &mut Assets<Mesh>,
     material: &MeshMaterial3d<StandardMaterial>,
-    rng: &mut StdRng,
 ) {
-    let model = super::models::model(kind);
-    for (mesh, transform, _) in super::models::build(&model, meshes, rng) {
-        parent.spawn((mesh, material.clone(), transform));
-    }
+    parent.spawn((Mesh3d(super::models::mesh(kind)), material.clone()));
 }
 
 /// Where the muzzle is on a full-size gun model.

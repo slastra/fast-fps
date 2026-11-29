@@ -78,13 +78,16 @@ src/
 
   weapon/        Guns, the knife, the grenade and the flintlock.
     defs.rs        Stats and spray patterns. Tune or add weapons here.
-    models.rs      What each weapon looks like.
+    armory.rs      What each weapon looks like.
+    models.rs      The kit weapons are built from: boxes, tubes, balls, side outlines.
     arsenal.rs     What you're holding, switching, the scope.
     firing.rs      Accuracy, shooting, reloading, recoil.
     knife.rs       Slashes and stabs.
     throw.rs       Throwing the grenade.
     view_model.rs  The gun on your screen and in other players' hands.
-    icons.rs       HUD icons, rendered from the gun models at startup.
+    handling.rs    How the gun in your hands moves: each weapon's recoil, its reload, and
+                   its moving pieces (slide, bolt, magazine, the flintlock's lock).
+    icons.rs       HUD icons and color portraits, rendered from the gun models at startup.
     fx.rs          Tracers, sparks, bullet holes.
     blast.rs       Grenades in flight, explosions and gun smoke, as everyone sees them.
 

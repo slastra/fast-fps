@@ -11,6 +11,7 @@
 
 mod perf;
 pub mod probe;
+mod showgun;
 mod switches;
 
 use std::path::PathBuf;
@@ -35,7 +36,12 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<PendingLook>()
         .add_systems(Update, scene_commands)
         .add_systems(PreUpdate, spin)
-        .add_plugins((switches::plugin, probe::plugin, perf::plugin));
+        .add_plugins((
+            switches::plugin,
+            probe::plugin,
+            perf::plugin,
+            showgun::plugin,
+        ));
 
     app.console_command(
         "screenshot",

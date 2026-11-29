@@ -24,11 +24,13 @@
 //! - [`fx`]: tracers, sparks and bullet holes.
 //! - [`blast`]: grenades in flight and their explosions.
 
+mod armory;
 mod arsenal;
 mod blast;
 mod defs;
 mod firing;
 pub mod fx;
+mod handling;
 mod icons;
 mod knife;
 mod models;
@@ -38,8 +40,14 @@ mod view_model;
 pub use arsenal::{Arsenal, HideViewModel, HitMarker, MenuKeys, ScriptedFire, Zoom};
 pub use blast::Explosions;
 pub use defs::{Class, GRENADE, KNIFE, WeaponKind};
-pub use icons::{ICON_ASPECT, WeaponIcons};
+pub use icons::{ICON_ASPECT, RENDER_ASPECT, WeaponIcons, WeaponRenders};
 pub use view_model::{muzzle, spawn_avatar_guns, spawn_gun};
+
+/// A weapon's model as one mesh, for looking at it closely.
+pub fn model_mesh(kind: WeaponKind) -> Mesh {
+    let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(1);
+    models::build(models::model(kind), &mut rng).whole()
+}
 
 use bevy::prelude::*;
 
@@ -76,6 +84,7 @@ pub(super) fn plugin(app: &mut App) {
             PreUpdate,
             local_kit.after(bevy_replicon::prelude::ClientSystems::Receive),
         )
+        .add_systems(PreStartup, models::store_meshes)
         .add_systems(PostStartup, build_view_models)
         .add_systems(
             Update,

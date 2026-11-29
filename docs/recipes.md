@@ -54,8 +54,18 @@ deal damage through `Hits` so kills and the feed work like every other weapon.
      `class: Class::Gun`
    - optionally give it a spray pattern (a list of `(shot, x degrees, y degrees)` keyframes)
    - `delay` is the time from the click to the shot (the flintlock's spark); 0 for most guns
-2. **`src/weapon/models.rs`**: add its shape to `model` (boxes and cylinders, a muzzle point,
-   and where it rests on screen).
+2. **`src/weapon/armory.rs`**: add its model to `model`: a list of parts from the kit in
+   `models.rs` (boxes `b`, cylinders `c`, tapered tubes `t`, balls, and outlines drawn from
+   the side `s`, which suit stocks, magazines and blades), a muzzle point, and where it rests
+   on screen. A gun's trigger guard is one `guard` call: a strap from the frame, round under
+   the trigger and up into the grip. Check it from every side with `inspect <weapon> left`
+   (or `right`, `below`, `above`, `front`, `back`), and its card picture with
+   `showgun <weapon>`.
+   Parts that move in your hands are tagged: `.moves(Piece::Mag)`, `Piece::Slide`,
+   `Piece::Bolt` and so on, with a pivot in `pivots` for any that turn.
+   **`src/weapon/handling.rs`** says how they move, and gives the weapon its recoil (`recoil`)
+   and its reload (`reload_hold`). A new weapon gets the magazine-gun reload unless you give
+   it its own.
 3. **`src/sound/mod.rs`**: add its shot sound to the `shots` array, in the same position
    (make one as in "Add a sound" below).
 4. **`src/avatar/anim.rs`**: add it to `hold` (how other players hold it).
@@ -63,7 +73,8 @@ deal damage through `Hits` so kills and the feed work like every other weapon.
 6. Update the usage text of the `weapon` and `bot_do` commands (search for `sniper>`).
 
 Number keys, the HUD slots and the scroll wheel pick it up from `ALL` automatically, and its
-HUD icon is rendered from the model you made in step 2.
+HUD icon and its color portrait (on survival's cards) are rendered from the model you made in
+step 2.
 
 Check: `cargo test` (the animation tests cover every weapon), then add it to
 `tests/harness/spray.cfg` and look at the bullet holes.

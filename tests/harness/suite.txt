@@ -25,3 +25,4 @@ tests/harness/survival.cfg
 tests/harness/survival_cards.cfg
 tests/harness/survival_coop_host.cfg tests/harness/survival_coop_client.cfg
 tests/harness/survival_kinds.cfg
+tests/harness/handling.cfg

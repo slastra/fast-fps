@@ -21,6 +21,8 @@ use crate::{
     weapon::{
         Class, PUNCH_SCALE, WeaponKind,
         arsenal::{Arsenal, HitMarker, ScriptedFire},
+        handling::PAN,
+        models,
         view_model::Muzzles,
     },
 };
@@ -151,8 +153,9 @@ pub fn fire(
         if def.delay > 0.0 {
             arsenal.priming = Some(def.delay);
             play(&mut commands, &sounds.flint_pan, 0.5);
-            let pan = camera.transform_point(muzzles.0[kind.index()] * Vec3::new(1.0, 1.0, 0.0));
-            fx::sparks(&mut commands, &fx, pan, rig.up().as_vec3(), &mut fx_rng.0);
+            // From the pan of the gun in your hands, not from your eye.
+            let pan = camera.transform_point((models::model(kind).rest + PAN) * super::VM_SCALE);
+            fx::pan_flash(&mut commands, &fx, pan, rig.up().as_vec3(), &mut fx_rng.0);
             return;
         }
     }
@@ -161,13 +164,6 @@ pub fn fire(
     arsenal.cooldown = def.interval;
     arsenal.flash = 0.05;
     arsenal.since_pump = 0.0;
-    arsenal.kick = (arsenal.kick
-        + if def.pellets > 1 || def.kick > 2.0 {
-            1.0
-        } else {
-            0.35
-        })
-    .min(1.0);
 
     // Pattern offset for this shot, then random spread per pellet.
     // A duelist who fires before the pistol is all the way up shoots low.
