@@ -169,7 +169,13 @@ pub fn leap(
                 if s < 1.0 {
                     Leap::Air { from, to, t, secs }
                 } else {
-                    next.y = ground(&spatial, &walls, next).unwrap_or(to.y);
+                    // On ground at least as high as where it aimed; or in the
+                    // air, falling from there (`zombies::steer`).
+                    if let Some(floor) = ground(&spatial, &walls, next)
+                        && floor > next.y
+                    {
+                        next.y = floor;
+                    }
                     zombie.slam = Some(next);
                     flash.write(to_all(Flash::Dust { at: next }));
                     Leap::Land { t: 0.0 }

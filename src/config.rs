@@ -118,6 +118,9 @@ pub const SURVIVAL_START_MAGS: u16 = 3;
 pub const SURVIVAL_AMMO_DROP: f32 = 0.22;
 pub const SURVIVAL_MED_DROP: f32 = 0.0;
 /// Walk within this of a pickup to take it; it lasts this long.
+/// The tallest step a zombie walks up (a curb, a ramp's lip). Anything
+/// taller is a wall to it.
+pub const SURVIVAL_ZOMBIE_STEP: f32 = 0.45;
 pub const SURVIVAL_PICKUP_RANGE: f32 = 1.3;
 pub const SURVIVAL_PICKUP_SECS: f32 = 30.0;
 /// Health a medkit gives back.

@@ -307,6 +307,10 @@ fn probe(
             .min_by(f32::total_cmp)
     });
     probe.set("zombie_near", format!("{:.1}", near.unwrap_or(99.0)));
+    // The highest zombie's collider center (0.9 is standing on the ground;
+    // -99: none), to see that they fall.
+    let top = mobs.iter().map(|m| m.0.pos.y).max_by(f32::total_cmp);
+    probe.set("zombie_top", format!("{:.1}", top.unwrap_or(-99.0)));
     // Spare rounds for the weapon in hand (-1: unlimited).
     probe.set(
         "spare",

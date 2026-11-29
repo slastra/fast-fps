@@ -4,7 +4,8 @@
 //! There is no navigation mesh. Each crack has a fixed route to a keep door
 //! (`survival/cracks.rs`); along it a zombie steers with three short "whisker"
 //! rays against the world, keeps clear of other zombies, and follows the
-//! ground with a ray down (so it climbs ramps). A player it can see within
+//! ground with a ray down (so it climbs ramps and steps, and falls, under
+//! the players' gravity, off anything higher). A player it can see within
 //! [`SIGHT`] meters, or any player once it reaches the keep, it chases.
 //! The server writes each zombie's `Pose`, which every machine draws.
 
@@ -15,7 +16,7 @@ use rand::Rng;
 
 use super::status::Status;
 use crate::{
-    config::{SURVIVAL_MAX_ALIVE, SURVIVAL_SPAWN_SECS},
+    config::{GRAVITY, SURVIVAL_MAX_ALIVE, SURVIVAL_SPAWN_SECS, SURVIVAL_ZOMBIE_STEP},
     net::{Dead, Health, Mob, Out, Player, PlayerName, Pose, to_all},
     physics::Layer,
     server::{
@@ -195,6 +196,8 @@ pub struct Zombie {
     pub slam: Option<Vec3>,
     /// Seconds left staggering from a hit: it barely moves.
     pub stagger: f32,
+    /// How fast it's falling, m/s down (0 on the ground).
+    pub fall: f32,
 }
 
 /// Server-only: zombies waiting to come through the cracks this wave.
@@ -315,6 +318,7 @@ fn zombie(id: u8, wave: u16, crack: usize, next: usize, pos: Vec3, yaw: f32) -> 
             leap_wait: 0.5,
             slam: None,
             stagger: 0.0,
+            fall: 0.0,
         },
         Status::default(),
     )
@@ -388,7 +392,18 @@ pub fn steer(
         }
         let step = dir * speed * dt + std::mem::take(&mut zombie.shove);
         let mut next = at + Vec3::new(step.x, 0.0, step.y);
-        next.y = ground(&spatial, &walls, next).unwrap_or(next.y);
+        // Where it would stand there. Nowhere (inside something taller than a
+        // step, or off the map): it stays where it is.
+        let floor = ground(&spatial, &walls, next).or_else(|| {
+            next = at;
+            ground(&spatial, &walls, at)
+        });
+        match floor {
+            Some(_) => (next.y, zombie.fall) = settle(at.y, floor, zombie.fall, dt),
+            // Stuck in something where it stands: hold still rather than
+            // sink through the floor.
+            None => zombie.fall = 0.0,
+        }
 
         // Face where it's going, or whoever it's about to hit.
         let face = if close {
@@ -474,13 +489,35 @@ fn keep_apart(crowd: &[Vec3], at: Vec3) -> Vec2 {
     push
 }
 
-/// The collider-center height for a body standing at `at`: the ground
-/// below, plus half its height.
+/// The collider-center height for a body standing at `at`: the first
+/// ground below a point a step above its feet, plus half its height. None
+/// if that point is inside something (a wall, a crate taller than a step)
+/// or there's no ground at all.
 pub(super) fn ground(spatial: &SpatialQuery, walls: &SpatialQueryFilter, at: Vec3) -> Option<f32> {
-    let from = Vec3::new(at.x, at.y + 1.0, at.z);
+    let from = Vec3::new(at.x, at.y - 0.9 + SURVIVAL_ZOMBIE_STEP, at.z);
     spatial
-        .cast_ray(from, Dir3::NEG_Y, 4.0, true, walls)
+        .cast_ray(from, Dir3::NEG_Y, 80.0, true, walls)
+        .filter(|hit| hit.distance > 0.0)
         .map(|hit| from.y - hit.distance + 0.9)
+}
+
+/// A zombie's height and fall speed after `dt`, from its height `y`, the
+/// ground under it (`floor`) and how fast it was falling. It steps up onto
+/// ground at or above it, and falls with gravity to ground below.
+pub(super) fn settle(y: f32, floor: Option<f32>, fall: f32, dt: f32) -> (f32, f32) {
+    match floor {
+        Some(floor) if floor >= y - 0.02 => (floor, 0.0),
+        // Down a ramp: follow it rather than skipping off it.
+        Some(floor) if fall == 0.0 && y - floor < 0.12 => (floor, 0.0),
+        floor => {
+            let fall = fall + GRAVITY * dt;
+            let y = y - fall * dt;
+            match floor {
+                Some(floor) if y <= floor => (floor, 0.0),
+                _ => (y, fall),
+            }
+        }
+    }
 }
 
 /// Swing at a player in reach; the blow lands partway through the swing.
@@ -584,6 +621,27 @@ pub fn attack(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_zombie_steps_up_follows_ramps_down_and_falls_off_ledges() {
+        let dt = 1.0 / 60.0;
+        // A step up: straight onto it.
+        assert_eq!(settle(0.9, Some(1.2), 0.0, dt), (1.2, 0.0));
+        // A gentle slope down: it stays on it.
+        assert_eq!(settle(0.9, Some(0.85), 0.0, dt), (0.85, 0.0));
+        // Off a 3 m ledge: it falls, faster and faster, and lands.
+        let (mut y, mut fall) = (3.9, 0.0);
+        let mut steps = 0;
+        while fall > 0.0 || y > 0.9 {
+            (y, fall) = settle(y, Some(0.9), fall, dt);
+            steps += 1;
+            assert!(steps < 120, "never landed");
+        }
+        assert_eq!(y, 0.9);
+        // About 0.45 s for 3 m under the players' gravity.
+        assert!((20..40).contains(&steps), "{steps}");
+    }
+
     use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;

@@ -28,8 +28,8 @@ pub(super) fn plugin(app: &mut App) {
     )
     .console_command(
         "zombie",
-        "<walker|runner|brute|crawler|bloater|leaper> [x z]",
-        "survival: a zombie now, going for the nearest player (host)",
+        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]]",
+        "survival: a zombie now, going for the nearest player (host); y drops it from a height",
     )
     .console_command("next_wave", "", "survival: end the breather now (host)")
     .console_command(
@@ -145,7 +145,14 @@ pub fn test_commands(
                     cmd.args.get(1).and_then(|a| a.parse::<f32>().ok()),
                     cmd.args.get(2).and_then(|a| a.parse::<f32>().ok()),
                 ) {
-                    (Some(x), Some(z)) => Vec3::new(x, 0.9, z),
+                    (Some(x), Some(z)) => Vec3::new(
+                        x,
+                        cmd.args
+                            .get(3)
+                            .and_then(|a| a.parse::<f32>().ok())
+                            .unwrap_or(0.9),
+                        z,
+                    ),
                     _ => {
                         // 6 m in front of the host.
                         let Some((_, pose)) = hosts.iter().find(|h| h.0.owner == 0) else {
