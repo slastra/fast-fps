@@ -26,7 +26,7 @@ use crate::{
     config::SURVIVAL_REVIVE_RANGE,
     console::{ConsoleAppExt, ConsoleCommand, Print},
     debug::probe::Probe,
-    net::{Dead, LocalId, Mob, Out, Player, PlayerName, Pose},
+    net::{Dead, Health, LocalId, Mob, Out, Player, PlayerName, Pose, Score},
     player::{GameInput, MoveLimits},
     weapon::{Arsenal, MenuKeys},
 };
@@ -81,6 +81,21 @@ pub struct Me {
     /// Players (bots too) down, and bled out.
     pub team_down: u8,
     pub team_out: u8,
+    /// Everyone else in the run, bots too.
+    pub team: Vec<Mate>,
+    /// This run's kills: this player's, and everyone's.
+    pub kills: u32,
+    pub team_kills: u32,
+}
+
+/// A teammate as the HUD shows them.
+#[derive(Clone, PartialEq, Default)]
+pub struct Mate {
+    pub name: String,
+    pub health: f32,
+    /// Down, and seconds before bleeding out.
+    pub bleed: Option<u8>,
+    pub out: bool,
 }
 
 #[allow(clippy::type_complexity)]
@@ -95,6 +110,8 @@ fn sum_up(
         Has<Out>,
         Option<&Offer>,
         Option<&Upgrades>,
+        &Health,
+        Option<&Score>,
     )>,
     mut me: ResMut<Me>,
 ) {
@@ -107,8 +124,22 @@ fn sum_up(
     if now.run.is_some() {
         now.team_down = players.iter().filter(|p| p.3.is_some()).count() as u8;
         now.team_out = players.iter().filter(|p| p.4).count() as u8;
+        let kills = |s: Option<&Score>| s.map_or(0, |s| s.kills);
+        now.team_kills = players.iter().map(|p| kills(p.8)).sum();
+        now.team = players
+            .iter()
+            .filter(|p| p.0.owner != local.0)
+            .map(|p| Mate {
+                name: p.1.0.clone(),
+                health: p.7.0,
+                bleed: p.3.map(|f| f.bleed),
+                out: p.4,
+            })
+            .collect();
+        now.team.sort_by(|a, b| a.name.cmp(&b.name));
         let mine = players.iter().find(|p| p.0.owner == local.0);
-        if let Some((_, _, pose, fallen, out, offer, upgrades)) = mine {
+        if let Some((_, _, pose, fallen, out, offer, upgrades, _, score)) = mine {
+            now.kills = kills(score);
             now.fallen = fallen.copied();
             now.out = out;
             now.offer = offer.map(|o| o.0.clone()).unwrap_or_default();

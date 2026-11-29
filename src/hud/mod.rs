@@ -30,7 +30,14 @@ pub const DANGER: Color = Color::srgb(1.0, 0.33, 0.25);
 /// Secondary text: labels, inactive slots.
 pub const DIM: f32 = 0.5;
 pub const PANEL: Color = Color::srgba(0.03, 0.03, 0.05, 0.6);
-const TRACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.14);
+/// The empty part of a bar.
+pub const TRACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.14);
+/// Health, revives.
+pub const GOOD: Color = Color::srgb(0.56, 0.89, 0.61);
+/// Combos, legendary things.
+pub const GOLD: Color = Color::srgb(1.0, 0.77, 0.34);
+/// A panel that has to hold its own over the world: messages, cards.
+pub const SOLID: Color = Color::srgba(0.03, 0.03, 0.05, 0.8);
 /// The window height the layout is designed for.
 const DESIGN_HEIGHT: f32 = 720.0;
 
@@ -59,6 +66,14 @@ pub fn text(font: &HudFont, content: &str, size: f32, weight: u16, color: Color)
             offset: Vec2::new(0.0, 1.5),
             color: Color::srgba(0.0, 0.0, 0.0, 0.55),
         },
+    )
+}
+
+/// A small spaced-out caps label: "WAVE", "ZOMBIES", "NEXT WAVE".
+pub fn label(font: &HudFont, content: &str, color: Color) -> impl Bundle {
+    (
+        text(font, content, 8.5, 700, color),
+        bevy::text::LetterSpacing::Px(1.4),
     )
 }
 
@@ -429,10 +444,11 @@ fn spawn_hud(mut commands: Commands, font: Res<HudFont>, icons: Res<WeaponIcons>
                     flex_direction: FlexDirection::Column,
                     padding: UiRect::axes(px(22), px(18)),
                     row_gap: px(8),
-                    border_radius: BorderRadius::all(px(10)),
+                    border: UiRect::bottom(px(2)),
                     ..default()
                 },
                 BackgroundColor(PANEL.with_alpha(0.86)),
+                BorderColor::all(ACCENT),
             ))
             .with_children(|panel| {
                 panel.spawn(text(font, "SCOREBOARD", 10.0, 600, TEXT.with_alpha(DIM)));

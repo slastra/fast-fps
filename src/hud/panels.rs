@@ -287,7 +287,6 @@ pub fn scoreboard(
             list.spawn((
                 Node {
                     padding: UiRect::axes(px(10), px(5)),
-                    border_radius: BorderRadius::all(px(5)),
                     ..default()
                 },
                 BackgroundColor(if highlight {

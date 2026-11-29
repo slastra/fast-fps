@@ -9,6 +9,7 @@
 //!
 //! See `docs/harness.md`, `scripts/harness.sh` and `tests/harness/*.cfg`.
 
+mod hud_toggle;
 mod perf;
 pub mod probe;
 mod showgun;
@@ -40,6 +41,7 @@ pub(super) fn plugin(app: &mut App) {
             switches::plugin,
             probe::plugin,
             perf::plugin,
+            hud_toggle::plugin,
             showgun::plugin,
         ));
 

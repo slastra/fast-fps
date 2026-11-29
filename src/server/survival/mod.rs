@@ -34,7 +34,7 @@ use rand::Rng;
 
 use crate::{
     config::{MAX_HEALTH, SURVIVAL_FIRST_BREATHER_SECS, SURVIVAL_KEEP},
-    net::{Dead, Feed, Health, Out, Player, Pose, Respawn, to_all},
+    net::{Dead, Feed, Health, Out, Player, Pose, Respawn, Score, to_all},
     server::{
         bots::Bot,
         players::{PlayerClient, place},
@@ -163,8 +163,9 @@ fn start_or_stop(
     }
 }
 
-/// Anyone without survival's gear gets a fresh start: a Glock, a knife and
-/// no cards, inside the keep. (New players, and everyone at a restart.)
+/// Anyone without survival's gear gets a fresh start: a Glock, a knife, no
+/// cards and no kills, inside the keep. (New players, and everyone at a
+/// restart, so a run's end screen counts that run's kills.)
 #[allow(clippy::type_complexity)]
 fn set_up_players(
     runs: Query<(), With<Survival>>,
@@ -180,7 +181,9 @@ fn set_up_players(
     }
     for (i, (entity, mut health, client, bot)) in players.iter_mut().enumerate() {
         health.0 = MAX_HEALTH;
-        commands.entity(entity).insert(loadout::fresh());
+        commands
+            .entity(entity)
+            .insert((loadout::fresh(), Score::default()));
         commands
             .entity(entity)
             .remove::<(Out, Disarmed, Untouchable, Fallen, downed::Bleed)>();
@@ -205,7 +208,6 @@ fn run(
     players: Query<(Entity, &Build, &Pose, Has<Fallen>, Has<Out>), With<PlayerClient>>,
     everyone: Query<Entity, With<Player>>,
     mut spawner: ResMut<Spawner>,
-    mut feed: MessageWriter<ToClients<Feed>>,
     mut breathers: MessageWriter<draft::Breather>,
     mut waves_begun: MessageWriter<draft::WaveBegun>,
     mut commands: Commands,
@@ -229,17 +231,12 @@ fn run(
             spawner.weights = crack_weights(open, &players);
             run.left = seen.zombies.max(waves::wave_size(n));
             waves_begun.write(draft::WaveBegun);
-            feed.write(to_all(Feed::Note(format!("Wave {n}"))));
         }
         Some(Cue::Breather) => {
             breathers.write(draft::Breather(run.wave));
         }
-        Some(Cue::Over) => {
-            feed.write(to_all(Feed::Note(format!(
-                "Everyone is down. The run ends at wave {}",
-                run.wave
-            ))));
-        }
+        // The end screen says so (`survival/hud.rs`).
+        Some(Cue::Over) => {}
         Some(Cue::Restart) => {
             for entity in &zombies {
                 commands.entity(entity).despawn();

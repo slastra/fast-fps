@@ -75,6 +75,7 @@ commands run at startup.
 | `fire_hold <seconds> [alt]` | Hold the left (or right) button: charge a grenade for that long. |
 | `pos` | Print your position and view angles. |
 | `echo <text>`, `clear`, `help` | Print text, clear the console, list commands. |
+| `hud <on\|off>` | Hide every overlay, for clean screenshots of the world. Commands still work while it is off. |
 | `showgun <weapon\|off>` | A weapon's color portrait (its picture on survival's cards), full size. |
 | `inspect <weapon\|off> [left\|right\|below\|above\|front\|back]` | A weapon's model filling the screen, straight on from one side, in an even light: for checking a model. |
 | `perf_reset` | Start a performance measurement. |

@@ -38,17 +38,21 @@ pub fn collect(
                     column_gap: px(9),
                     padding: UiRect::axes(px(11), px(6)),
                     border: UiRect::left(px(2)),
-                    border_radius: BorderRadius::all(px(5)),
                     ..default()
                 },
                 BackgroundColor(PANEL),
-                BorderColor::all(if mine { ACCENT } else { Color::NONE }),
+                // Your kills and deaths, and the game's own notes, have an edge.
+                BorderColor::all(if mine || matches!(message, Feed::Note(_)) {
+                    ACCENT
+                } else {
+                    Color::NONE
+                }),
                 ChildOf(list),
             ))
             .id();
         commands.entity(row).with_children(|row| match message {
             Feed::Note(note) => {
-                row.spawn(text(font, note, 11.0, 500, TEXT.with_alpha(0.7)));
+                row.spawn(text(font, note, 11.0, 600, TEXT.with_alpha(0.9)));
             }
             Feed::Kill {
                 killer,

@@ -1,9 +1,10 @@
-//! The draft as players see it: three cards in the Relic style, tall like a
-//! tarot deck and framed in their rarity's metal (worn stone, steel, gold
-//! that shimmers). Each has a picture (the gun's portrait in color, an ammo round, an
-//! emblem), what kind of card it is, its name in Cinzel, what it does, and
-//! at the foot how far a gun's levels go or which combo an ammo would make.
-//! Keys 1-3 take one; the taken card lifts for a moment before they go.
+//! The draft as players see it: three cards in the HUD's own style, like
+//! the rest of survival's overlays (`hud.rs`): flat dark panels with square
+//! corners, their rarity in the bottom edge (gray, blue, or gold that
+//! pulses). Each has its key, what kind of card it is, a picture (the gun's
+//! portrait in color, an ammo round, an emblem), its name, what it does,
+//! and at the foot how far a gun's levels go or which combo an ammo would
+//! make. Keys 1-3 take one; the taken card lifts for a moment before they go.
 
 use bevy::prelude::*;
 
@@ -14,7 +15,7 @@ use super::{
     protocol::Phase,
 };
 use crate::{
-    hud::{HudFont, TEXT},
+    hud::{HudFont, SOLID, TEXT, TRACK, label},
     net::WeaponMods,
     weapon::{RENDER_ASPECT, WeaponKind, WeaponRenders},
 };
@@ -22,22 +23,12 @@ use crate::{
 /// How long the taken card stays up, lifted, after it's taken.
 const TAKEN_SECS: f32 = 0.45;
 const WIDTH: f32 = 178.0;
-const HEIGHT: f32 = 262.0;
+const HEIGHT: f32 = 226.0;
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Taken>()
-        .add_systems(PreStartup, load_font)
         .add_systems(Startup, spawn)
-        .add_systems(Update, (show, shimmer).chain());
-}
-
-/// The card face's typeface.
-#[derive(Resource)]
-pub struct CardFont(pub Handle<Font>);
-
-fn load_font(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
-    let bytes = include_bytes!("../../assets/fonts/Cinzel-VF.ttf");
-    commands.insert_resource(CardFont(fonts.add(Font::from_bytes(bytes.to_vec()))));
+        .add_systems(Update, (show, pulse).chain());
 }
 
 /// The card this player just took (its place in the offer) and when, so it
@@ -47,56 +38,18 @@ pub struct Taken(pub Option<(usize, f32)>);
 
 // ---- Look -----------------------------------------------------------------------
 
-/// A rarity's colors: its tone (text, key, pips) and the two ends of its
-/// frame.
-fn colors(r: Rarity) -> (Color, Color, Color) {
+/// A rarity's color: its edge, key, label and pips.
+fn tone(r: Rarity) -> Color {
     match r {
-        Rarity::Common => (
-            Color::srgb(0.73, 0.70, 0.66),
-            Color::srgb(0.42, 0.40, 0.36),
-            Color::srgb(0.23, 0.22, 0.18),
-        ),
-        Rarity::Rare => (
-            Color::srgb(0.42, 0.72, 1.0),
-            Color::srgb(0.23, 0.49, 0.75),
-            Color::srgb(0.11, 0.23, 0.39),
-        ),
-        Rarity::Legendary => (
-            Color::srgb(1.0, 0.77, 0.34),
-            Color::srgb(1.0, 0.82, 0.48),
-            Color::srgb(0.54, 0.35, 0.08),
-        ),
+        Rarity::Common => Color::srgb(0.73, 0.70, 0.66),
+        Rarity::Rare => Color::srgb(0.42, 0.72, 1.0),
+        Rarity::Legendary => Color::srgb(1.0, 0.77, 0.34),
     }
 }
 
 const RARE_TEXT: Color = Color::srgb(0.42, 0.72, 1.0);
-
-fn frame(r: Rarity) -> BackgroundGradient {
-    let (_, a, b) = colors(r);
-    BackgroundGradient::from(LinearGradient::new(
-        160f32.to_radians(),
-        vec![ColorStop::percent(a, 0.0), ColorStop::percent(b, 100.0)],
-    ))
-}
-
-/// The gold frame with a bright band sweeping across it; `t` in seconds.
-fn gold(t: f32) -> BackgroundGradient {
-    let sweep = (t / 3.2).fract() / 0.6; // across in 60% of the cycle, then rest
-    let at = -40.0 + 180.0 * sweep.min(1.0);
-    let dark = Color::srgb(0.54, 0.35, 0.08);
-    let gold = Color::srgb(1.0, 0.82, 0.48);
-    let shine = Color::srgb(1.0, 0.95, 0.78);
-    BackgroundGradient::from(LinearGradient::new(
-        110f32.to_radians(),
-        vec![
-            ColorStop::percent(dark, 0.0),
-            ColorStop::percent(gold, (at - 25.0).clamp(1.0, 98.0)),
-            ColorStop::percent(shine, at.clamp(2.0, 99.0)),
-            ColorStop::percent(gold, (at + 25.0).clamp(3.0, 99.5)),
-            ColorStop::percent(dark, 100.0),
-        ],
-    ))
-}
+/// The edge along a card's foot.
+const EDGE: f32 = 3.0;
 
 // ---- What a card shows ----------------------------------------------------------
 
@@ -208,8 +161,6 @@ struct Frame(usize);
 #[derive(Component)]
 struct Key(usize);
 #[derive(Component)]
-struct Glow(usize);
-#[derive(Component)]
 struct Tag(usize);
 #[derive(Component)]
 struct Gun(usize);
@@ -234,12 +185,12 @@ struct Note(usize);
 #[derive(Component)]
 struct Pip(usize, u8);
 
-fn centered(font: TextFont, color: Color) -> impl Bundle {
+fn left(font: TextFont, color: Color) -> impl Bundle {
     (
         Text::new(""),
         font,
         TextColor(color),
-        TextLayout::justify(Justify::Center),
+        TextLayout::justify(Justify::Left),
         TextShadow {
             offset: Vec2::new(0.0, 1.0),
             color: Color::srgba(0.0, 0.0, 0.0, 0.6),
@@ -247,237 +198,216 @@ fn centered(font: TextFont, color: Color) -> impl Bundle {
     )
 }
 
-fn spawn(mut commands: Commands, hud: Res<HudFont>, card_font: Res<CardFont>) {
-    let serif = |size: f32| TextFont {
-        font: card_font.0.clone().into(),
-        font_size: size.into(),
-        weight: FontWeight(700),
-        ..default()
-    };
+fn spawn(mut commands: Commands, hud: Res<HudFont>) {
     commands
         .spawn((
             Row,
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
-                top: px(262),
-                justify_content: JustifyContent::Center,
-                column_gap: px(22),
+                top: px(238),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(9),
                 ..default()
             },
             Visibility::Hidden,
             Pickable::IGNORE,
         ))
-        .with_children(|row| {
-            for i in 0..3 {
-                row.spawn((
-                    Frame(i),
+        .with_children(|col| {
+            col.spawn(label(
+                &hud,
+                "CHOOSE A CARD  ·  1  2  3",
+                TEXT.with_alpha(0.85),
+            ));
+            col.spawn(Node {
+                column_gap: px(14),
+                ..default()
+            })
+            .with_children(|row| {
+                for i in 0..3 {
+                    card(row, &hud, i);
+                }
+            });
+        });
+}
+
+fn card(row: &mut ChildSpawnerCommands, hud: &HudFont, i: usize) {
+    row.spawn((
+        Frame(i),
+        Node {
+            width: px(WIDTH),
+            height: px(HEIGHT),
+            flex_direction: FlexDirection::Column,
+            border: UiRect::bottom(px(EDGE)),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        BackgroundColor(SOLID.with_alpha(0.9)),
+        BorderColor::all(tone(Rarity::Common)),
+        BoxShadow(vec![ShadowStyle {
+            color: Color::srgba(0.0, 0.0, 0.0, 0.5),
+            x_offset: px(0),
+            y_offset: px(10),
+            spread_radius: px(-6),
+            blur_radius: px(20),
+        }]),
+    ))
+    .with_children(|card| {
+        // The picture, with the key and what kind of card it is above it.
+        card.spawn((
+            Node {
+                width: percent(100),
+                height: px(112),
+                flex_shrink: 0.0,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: UiRect::bottom(px(1)),
+                ..default()
+            },
+            BorderColor::all(TRACK),
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.035)),
+        ))
+        .with_children(|art| {
+            art.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(8),
+                    left: px(8),
+                    align_items: AlignItems::Center,
+                    column_gap: px(7),
+                    ..default()
+                },
+                ZIndex(1),
+            ))
+            .with_children(|top| {
+                top.spawn((
+                    Key(i),
                     Node {
-                        width: px(WIDTH),
-                        height: px(HEIGHT),
-                        padding: UiRect::all(px(3)),
-                        border_radius: BorderRadius::all(px(12)),
+                        width: px(20),
+                        height: px(20),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
                         ..default()
                     },
-                    frame(Rarity::Common),
-                    BoxShadow(vec![ShadowStyle {
-                        color: Color::srgba(0.0, 0.0, 0.0, 0.6),
-                        x_offset: px(0),
-                        y_offset: px(12),
-                        spread_radius: px(-6),
-                        blur_radius: px(24),
-                    }]),
+                    BackgroundColor(TEXT),
                 ))
-                .with_children(|card| {
-                    // The key, on the top edge.
-                    card.spawn((
-                        Key(i),
+                .with_child((
+                    Text::new(format!("{}", i + 1)),
+                    hud.at(11.0, 800),
+                    TextColor(Color::srgb(0.05, 0.05, 0.07)),
+                ));
+                top.spawn((Tag(i), label(hud, "", TEXT)));
+            });
+            art.spawn((
+                Gun(i),
+                Node {
+                    width: px(152),
+                    height: px(152.0 / RENDER_ASPECT),
+                    margin: UiRect::top(px(14)),
+                    display: Display::None,
+                    ..default()
+                },
+                ImageNode::default().with_color(TEXT),
+            ));
+            art.spawn((
+                Picture(i),
+                Node {
+                    width: px(72),
+                    height: px(72),
+                    margin: UiRect::top(px(12)),
+                    display: Display::None,
+                    ..default()
+                },
+                ImageNode::default(),
+            ));
+            art.spawn((
+                Emblem(i),
+                Node {
+                    width: px(56),
+                    height: px(56),
+                    margin: UiRect::top(px(12)),
+                    border: UiRect::all(px(2)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                },
+                BorderColor::all(TEXT),
+            ))
+            .with_child((
+                Letters(i),
+                Text::new(""),
+                hud.at(22.0, 800),
+                TextColor(TEXT),
+            ));
+        });
+        // Its name, rarity and what it does.
+        card.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::new(px(12), px(12), px(11), px(0)),
+            row_gap: px(3),
+            ..default()
+        })
+        .with_children(|words| {
+            words.spawn((
+                CardName(i),
+                left(hud.at(15.0, 800), TEXT),
+                bevy::text::LetterSpacing::Px(0.6),
+            ));
+            words.spawn((Grade(i), label(hud, "", TEXT)));
+            words.spawn((
+                Words(i),
+                left(hud.at(11.5, 500), TEXT.with_alpha(0.85)),
+                Node {
+                    margin: UiRect::top(px(6)),
+                    ..default()
+                },
+            ));
+        });
+        // The foot: a combo, level pips, or a note.
+        card.spawn(Node {
+            width: percent(100),
+            padding: UiRect::axes(px(12), px(0)),
+            margin: UiRect::new(px(0), px(0), Val::Auto, px(12)),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .with_children(|foot| {
+            foot.spawn((
+                ComboBox(i),
+                Node {
+                    width: percent(100),
+                    padding: UiRect::axes(px(7), px(5)),
+                    border: UiRect::left(px(2)),
+                    display: Display::None,
+                    ..default()
+                },
+                BackgroundColor(RARE_TEXT.with_alpha(0.1)),
+                BorderColor::all(RARE_TEXT),
+            ))
+            .with_child((ComboText(i), left(hud.at(10.0, 600), RARE_TEXT)));
+            foot.spawn((Note(i), left(hud.at(10.0, 600), TEXT.with_alpha(0.6))));
+            foot.spawn(Node {
+                column_gap: px(4),
+                ..default()
+            })
+            .with_children(|pips| {
+                for n in 1..=3 {
+                    pips.spawn((
+                        Pip(i, n),
                         Node {
-                            position_type: PositionType::Absolute,
-                            top: px(-13),
-                            left: px(WIDTH / 2.0 - 14.0),
-                            width: px(28),
-                            height: px(28),
-                            border_radius: BorderRadius::all(px(14)),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
+                            width: px(24),
+                            height: px(3),
+                            display: Display::None,
                             ..default()
                         },
                         BackgroundColor(TEXT),
-                        ZIndex(2),
-                    ))
-                    .with_child((
-                        Text::new(format!("{}", i + 1)),
-                        hud.at(14.0, 800),
-                        TextColor(Color::srgb(0.11, 0.08, 0.06)),
                     ));
-                    card.spawn((
-                        Node {
-                            width: percent(100),
-                            height: percent(100),
-                            flex_direction: FlexDirection::Column,
-                            align_items: AlignItems::Center,
-                            border_radius: BorderRadius::all(px(9)),
-                            overflow: Overflow::clip(),
-                            ..default()
-                        },
-                        BackgroundGradient::from(LinearGradient::new(
-                            LinearGradient::TO_BOTTOM,
-                            vec![
-                                ColorStop::percent(Color::srgb(0.114, 0.094, 0.157), 0.0),
-                                ColorStop::percent(Color::srgb(0.078, 0.067, 0.11), 100.0),
-                            ],
-                        )),
-                    ))
-                    .with_children(|inner| {
-                        // The picture window.
-                        inner
-                            .spawn((
-                                Glow(i),
-                                Node {
-                                    width: percent(100),
-                                    height: px(104),
-                                    flex_shrink: 0.0,
-                                    justify_content: JustifyContent::Center,
-                                    align_items: AlignItems::Center,
-                                    border: UiRect::bottom(px(1)),
-                                    ..default()
-                                },
-                                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.08)),
-                                BackgroundColor(Color::srgb(0.13, 0.11, 0.18)),
-                                BackgroundGradient::default(),
-                            ))
-                            .with_children(|art| {
-                                art.spawn((
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        top: px(8),
-                                        left: px(8),
-                                        padding: UiRect::axes(px(6), px(3)),
-                                        border_radius: BorderRadius::all(px(3)),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-                                    ZIndex(1),
-                                ))
-                                .with_child((
-                                    Tag(i),
-                                    Text::new(""),
-                                    hud.at(8.5, 700),
-                                    TextColor(TEXT),
-                                ));
-                                art.spawn((
-                                    Gun(i),
-                                    Node {
-                                        width: px(152),
-                                        height: px(152.0 / RENDER_ASPECT),
-                                        margin: UiRect::top(px(8)),
-                                        display: Display::None,
-                                        ..default()
-                                    },
-                                    ImageNode::default().with_color(TEXT),
-                                ));
-                                art.spawn((
-                                    Picture(i),
-                                    Node {
-                                        width: px(76),
-                                        height: px(76),
-                                        display: Display::None,
-                                        ..default()
-                                    },
-                                    ImageNode::default(),
-                                ));
-                                art.spawn((
-                                    Emblem(i),
-                                    Node {
-                                        width: px(66),
-                                        height: px(66),
-                                        border: UiRect::all(px(2)),
-                                        border_radius: BorderRadius::all(px(33)),
-                                        justify_content: JustifyContent::Center,
-                                        align_items: AlignItems::Center,
-                                        display: Display::None,
-                                        ..default()
-                                    },
-                                    BorderColor::all(TEXT),
-                                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
-                                ))
-                                .with_child((
-                                    Letters(i),
-                                    Text::new(""),
-                                    serif(26.0),
-                                    TextColor(TEXT),
-                                ));
-                            });
-                        inner.spawn((
-                            CardName(i),
-                            centered(serif(18.0), TEXT),
-                            Node {
-                                margin: UiRect::new(px(8), px(8), px(12), px(3)),
-                                ..default()
-                            },
-                        ));
-                        inner.spawn((Grade(i), centered(hud.at(8.5, 700), TEXT)));
-                        inner.spawn((
-                            Words(i),
-                            centered(hud.at(12.0, 500), TEXT.with_alpha(0.85)),
-                            Node {
-                                margin: UiRect::new(px(12), px(12), px(9), px(0)),
-                                ..default()
-                            },
-                        ));
-                        // The foot: a combo, level pips, or a note.
-                        inner
-                            .spawn(Node {
-                                width: percent(100),
-                                padding: UiRect::axes(px(10), px(0)),
-                                margin: UiRect::new(px(0), px(0), Val::Auto, px(11)),
-                                flex_direction: FlexDirection::Column,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            })
-                            .with_children(|foot| {
-                                foot.spawn((
-                                    ComboBox(i),
-                                    Node {
-                                        width: percent(100),
-                                        justify_content: JustifyContent::Center,
-                                        padding: UiRect::axes(px(7), px(5)),
-                                        border_radius: BorderRadius::all(px(5)),
-                                        display: Display::None,
-                                        ..default()
-                                    },
-                                    BackgroundColor(RARE_TEXT.with_alpha(0.12)),
-                                ))
-                                .with_child((ComboText(i), centered(hud.at(10.5, 600), RARE_TEXT)));
-                                foot.spawn((
-                                    Note(i),
-                                    centered(hud.at(10.5, 600), TEXT.with_alpha(0.6)),
-                                ));
-                                foot.spawn(Node {
-                                    column_gap: px(5),
-                                    ..default()
-                                })
-                                .with_children(|pips| {
-                                    for n in 1..=3 {
-                                        pips.spawn((
-                                            Pip(i, n),
-                                            Node {
-                                                width: px(10),
-                                                height: px(10),
-                                                border_radius: BorderRadius::all(px(2)),
-                                                display: Display::None,
-                                                ..default()
-                                            },
-                                            BackgroundColor(TEXT),
-                                        ));
-                                    }
-                                });
-                            });
-                    });
-                });
-            }
+                }
+            });
         });
+    });
 }
 
 fn set(text: &mut Text, to: &str) {
@@ -503,10 +433,9 @@ fn show(
     art: Option<Res<CardArt>>,
     mut last: Local<Vec<u8>>,
     mut row: Single<&mut Visibility, With<Row>>,
-    mut frames: Query<(&Frame, &mut Node, &mut BackgroundGradient, &mut Visibility), Without<Row>>,
+    mut frames: Query<(&Frame, &mut Node, &mut BorderColor, &mut Visibility), Without<Row>>,
     mut parts: ParamSet<(
         Query<(&Key, &mut BackgroundColor)>,
-        Query<(&Glow, &mut BackgroundGradient), Without<Frame>>,
         Query<(
             AnyOf<(&Tag, &CardName, &Grade, &Words, &ComboText, &Note, &Letters)>,
             &mut Text,
@@ -551,7 +480,7 @@ fn show(
     let cards: Vec<&Card> = last.iter().map(|&id| &CARDS[id as usize]).collect();
     let faces: Vec<Face> = cards.iter().map(|c| face(c, &me.build, &art)).collect();
 
-    for (f, mut node, mut gradient, mut visibility) in &mut frames {
+    for (f, mut node, mut edge, mut visibility) in &mut frames {
         let i = f.0;
         let Some(card) = cards.get(i) else {
             visibility.set_if_neq(Visibility::Hidden);
@@ -569,37 +498,20 @@ fn show(
         if node.top != top {
             node.top = top;
         }
+        // A legendary card's edge pulses (`pulse`).
         if card.rarity != Rarity::Legendary {
-            let want = frame(card.rarity);
-            if *gradient != want {
-                *gradient = want;
+            let want = BorderColor::all(tone(card.rarity));
+            if *edge != want {
+                *edge = want;
             }
         }
     }
     for (key, mut bg) in &mut parts.p0() {
         if let Some(card) = cards.get(key.0) {
-            bg.set_if_neq(BackgroundColor(colors(card.rarity).0));
+            bg.set_if_neq(BackgroundColor(tone(card.rarity)));
         }
     }
-    for (glow, mut gradient) in &mut parts.p1() {
-        let Some(card) = cards.get(glow.0) else {
-            continue;
-        };
-        let tone = colors(card.rarity).0;
-        let want = BackgroundGradient::from(RadialGradient::new(
-            UiPosition::CENTER,
-            RadialGradientShape::FarthestSide,
-            vec![
-                ColorStop::percent(tone.with_alpha(0.4), 0.0),
-                ColorStop::percent(tone.with_alpha(0.12), 55.0),
-                ColorStop::percent(tone.with_alpha(0.0), 100.0),
-            ],
-        ));
-        if *gradient != want {
-            *gradient = want;
-        }
-    }
-    for (which, mut text, mut color) in &mut parts.p2() {
+    for (which, mut text, mut color) in &mut parts.p1() {
         let (tag, name, grade, words, combo, note, letters) = which;
         let i = [
             tag.map(|t| t.0),
@@ -617,12 +529,12 @@ fn show(
         let (Some(card), Some(f)) = (cards.get(i), faces.get(i)) else {
             continue;
         };
-        let tone = colors(card.rarity).0;
+        let tone = tone(card.rarity);
         if tag.is_some() {
             set(&mut text, &f.tag);
             color.set_if_neq(TextColor(tone));
         } else if name.is_some() {
-            set(&mut text, card.name);
+            set(&mut text, &card.name.to_uppercase());
         } else if grade.is_some() {
             let grade = match card.rarity {
                 Rarity::Common => "COMMON",
@@ -642,7 +554,7 @@ fn show(
             color.set_if_neq(TextColor(tone));
         }
     }
-    for (which, mut node, image, border) in &mut parts.p3() {
+    for (which, mut node, image, border) in &mut parts.p2() {
         let (gun, picture, emblem, combo) = which;
         let i = gun
             .map(|g| g.0)
@@ -672,7 +584,7 @@ fn show(
         } else if emblem.is_some() {
             shown(&mut node, matches!(f.art, Art::Emblem(_)));
             if let Some(mut border) = border {
-                let want = BorderColor::all(colors(card.rarity).0);
+                let want = BorderColor::all(tone(card.rarity));
                 if *border != want {
                     *border = want;
                 }
@@ -681,13 +593,13 @@ fn show(
             shown(&mut node, matches!(f.foot, Foot::Combo(_)));
         }
     }
-    for (pip, mut node, mut bg) in &mut parts.p4() {
+    for (pip, mut node, mut bg) in &mut parts.p3() {
         let (Some(card), Some(f)) = (cards.get(pip.0), faces.get(pip.0)) else {
             continue;
         };
         let level = if let Foot::Pips(n) = f.foot { n } else { 0 };
         shown(&mut node, level > 0);
-        let tone = colors(card.rarity).0;
+        let tone = tone(card.rarity);
         let color = if pip.1 <= level {
             tone
         } else {
@@ -697,16 +609,16 @@ fn show(
     }
 }
 
-/// A legendary card's gold frame shimmers.
-fn shimmer(time: Res<Time>, me: Res<Me>, mut frames: Query<(&Frame, &mut BackgroundGradient)>) {
-    let t = time.elapsed_secs();
-    for (f, mut gradient) in &mut frames {
+/// A legendary card's gold edge pulses.
+fn pulse(time: Res<Time>, me: Res<Me>, mut frames: Query<(&Frame, &mut BorderColor)>) {
+    let glow = 0.65 + 0.35 * (time.elapsed_secs() * 3.0).sin();
+    for (f, mut edge) in &mut frames {
         let legendary = me
             .offer
             .get(f.0)
             .is_some_and(|&id| CARDS[id as usize].rarity == Rarity::Legendary);
         if legendary {
-            *gradient = gold(t);
+            *edge = BorderColor::all(tone(Rarity::Legendary).with_alpha(glow));
         }
     }
 }

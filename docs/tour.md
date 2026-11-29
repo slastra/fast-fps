@@ -37,8 +37,9 @@ src/
     looks.rs       Each kind of zombie: colors, extra or missing parts, dot eyes.
     sounds.rs      Groans, the leaper's screech, the horn and gong, breaking stone, and more.
     protocol.rs    Survival's wire types.
-    hud.rs         The wave line, call-outs, being down, the revive prompt.
-    draft_ui.rs    The cards, in the Relic style.
+    hud.rs         The tracker, the wave banner, teammates, being down, the revive prompt,
+                   the end of a run. All in the HUD's flat style, like the cards.
+    draft_ui.rs    The cards: flat panels, rarity in the bottom edge.
     art.rs         Card pictures drawn in code: ammo rounds, an ammo box, a medkit.
     scene.rs       Broken breaches, pickups, burning and frozen zombies, arcs, bursts, gas.
     mod.rs         Card keys, revive key, movement limits while down, probe values.
