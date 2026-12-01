@@ -90,7 +90,7 @@ docker run -e FASTFPS_KEY=$(openssl rand -hex 32) -e PUBLIC_HOST=<address player
 | `WT_PORT_OFFSET` | Browser players reach a game on its port plus this, over WebTransport. Default `100` (so `27200-27207`); `off` turns browser play off. |
 | `WEB_ROOT` | The browser version to serve at `/`. Default: `web` next to the lobby. |
 
-Put the lobby behind HTTPS (a reverse proxy such as Coolify's). The game ports (both ranges)
+Put the lobby behind HTTPS (a reverse proxy such as Dokploy's Traefik). The game ports (both ranges)
 are UDP and must be published directly, not through the proxy, and open in the server's
 firewall.
 
@@ -100,13 +100,15 @@ firewall.
   publishes it as `ghcr.io/slastra/fast-fps-server` (`latest` and the commit's hash). The
   Dockerfile builds the dependencies in a layer of their own, which later builds reuse, so
   only the first build compiles all of Bevy.
-- Coolify (the main instance, project `fast-fps`) runs that image: the lobby on port 8080
-  behind its proxy at `https://fps.lastra.us`, and UDP 27100-27107 (native players) and
-  27200-27207 (browser players, WebTransport) published straight to the host. `FASTFPS_KEY` is set there as a secret, and `PUBLIC_HOST` is `fps.lastra.us`.
-- With the `COOLIFY_DEPLOY_URL` and `COOLIFY_TOKEN` repository secrets set, the workflow tells
-  Coolify to redeploy after each build, so the server always matches `master`. A player
+- Dokploy on the Hostinger box (179.236.94.150, project `lastra`, app `fast-fps-server`) runs
+  that image: the lobby on port 8080 behind its proxy at `https://fps.lastra.us`, and UDP
+  27100-27107 (native players) and 27200-27207 (browser players, WebTransport) published
+  straight to the host in host mode. Host-mode ports mean each deploy stops the old server
+  before starting the new one. `FASTFPS_KEY` is set there as a secret, and `PUBLIC_HOST` is `fps.lastra.us`.
+- With the `DOKPLOY_DEPLOY_URL` repository secret set (the app's deploy webhook), the workflow
+  tells Dokploy to redeploy after each build, so the server always matches `master`. A player
   whose game is older is told to update it.
-- Both UDP ranges are open in the Linode firewall. The DNS record is not proxied by Cloudflare,
+- Both UDP ranges are open in the server's ufw (`ufw route allow`, since Docker publishes them). The DNS record is not proxied by Cloudflare,
   since the game ports must reach the host directly.
 
 ### Limits

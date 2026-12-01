@@ -44,7 +44,7 @@ RUN scripts/web.sh
 
 FROM debian:trixie-slim
 # What the game program loads, even with no window or sound to use them,
-# plus curl for health checks (Coolify runs its own with curl or wget).
+# plus curl for health checks (the host's own checks use curl or wget).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libasound2t64 libudev1 libwayland-client0 libffi8 ca-certificates curl \

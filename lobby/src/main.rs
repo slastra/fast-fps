@@ -578,7 +578,7 @@ fn error(code: u16, text: &str) -> (u16, Value) {
     (code, json!({ "error": text }))
 }
 
-/// The caller's address. Behind Coolify's proxy that's the first entry of
+/// The caller's address. Behind the reverse proxy that's the first entry of
 /// `X-Forwarded-For`.
 fn caller(request: &Request) -> IpAddr {
     request
