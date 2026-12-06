@@ -134,6 +134,31 @@ pub const SURVIVAL_ARM_HEALTH: f32 = 0.25;
 pub const SURVIVAL_LEGLESS_SPEED: f32 = 0.45;
 pub const SURVIVAL_ONE_ARM_DAMAGE: f32 = 0.6;
 pub const SURVIVAL_ARMLESS_DAMAGE: f32 = 0.3;
+
+// --- Noise and zombie minds (`server/noise.rs`, `server/survival/`) ---------
+
+/// How far away each noise is heard, in meters (half that through a wall).
+pub const NOISE_LIGHT_GUN: f32 = 24.0;
+pub const NOISE_RIFLE: f32 = 30.0;
+pub const NOISE_HEAVY_GUN: f32 = 40.0;
+pub const NOISE_BLAST: f32 = 45.0;
+pub const NOISE_KNIFE: f32 = 4.0;
+pub const NOISE_RUN: f32 = 8.0;
+pub const NOISE_LANDING: f32 = 6.0;
+/// A zombie that spots someone calls the others this far around.
+pub const NOISE_ALERT: f32 = 10.0;
+/// Running faster than this (m/s) is heard, every this many seconds.
+pub const NOISE_RUN_SPEED: f32 = 6.0;
+pub const NOISE_RUN_EVERY: f32 = 0.4;
+/// A zombie that has seen or heard nothing this long goes looking for the
+/// nearest player, this much slower than when it hunts.
+pub const SURVIVAL_QUIET_SECS: f32 = 8.0;
+pub const SURVIVAL_DRIFT_SPEED: f32 = 0.7;
+/// A hunting zombie that hasn't seen its prey this long goes to where it last
+/// saw them; one that reaches a noise looks around this long.
+pub const SURVIVAL_LOSE_SECS: f32 = 6.0;
+pub const SURVIVAL_LOOK_SECS: f32 = 3.0;
+
 /// Where players start, and come back after bleeding out: inside the keep.
 pub const SURVIVAL_KEEP: [Vec3; 4] = [
     Vec3::new(-2.0, 1.2, 2.5),

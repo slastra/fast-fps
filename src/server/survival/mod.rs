@@ -23,10 +23,12 @@ mod downed;
 mod draft;
 mod drops;
 mod effects;
+mod hearing;
 mod kinds;
 mod limbs;
 mod loadout;
 mod log;
+mod nav;
 mod status;
 mod waves;
 mod zombies;
@@ -56,6 +58,10 @@ pub(super) fn plugin(app: &mut App) {
     let authority = in_state(ClientState::Disconnected);
     app.game_mode("survival")
         .init_resource::<Spawner>()
+        .init_resource::<nav::Fields>()
+        .init_resource::<nav::Wanted>()
+        .init_resource::<nav::ShowNav>()
+        .init_resource::<hearing::Heard>()
         .add_systems(
             Update,
             (
@@ -73,7 +79,7 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                zombies::spawn,
+                (zombies::spawn, hearing::hear, nav::keep_fields).chain(),
                 kinds::leap,
                 zombies::steer,
                 zombies::attack,
@@ -101,10 +107,18 @@ pub(super) fn plugin(app: &mut App) {
         );
     app.add_systems(
         Update,
-        log::watch
+        (log::watch, hearing::publish)
             .after(commands::test_commands)
             .run_if(in_state(ClientState::Disconnected))
             .run_if(any_with_component::<Survival>),
+    );
+    // Only where something is drawn: not on a dedicated server.
+    app.add_systems(
+        Update,
+        nav::draw
+            .after(zombies::steer)
+            .run_if(resource_exists::<bevy::gizmos::config::GizmoConfigStore>)
+            .run_if(in_state(ClientState::Disconnected)),
     );
     commands::plugin(app);
     downed::plugin(app);

@@ -1,33 +1,42 @@
-//! Zombies: how they come through the cracks, find their way to the keep
-//! and to players, and hit them.
+//! Zombies: how they come through the cracks, what they're after, how they
+//! get there, and how they hit.
 //!
-//! There is no navigation mesh. Each crack has a fixed route to a keep door
-//! (`survival/cracks.rs`); along it a zombie steers with three short "whisker"
-//! rays against the world, keeps clear of other zombies, and follows the
-//! ground with a ray down (so it climbs ramps and steps, and falls, under
-//! the players' gravity, off anything higher). A player it can see within
-//! [`SIGHT`] meters, or any player once it reaches the keep, it chases.
-//! The server writes each zombie's `Pose`, which every machine draws.
+//! Each zombie has a [`Mind`]. Through the wall it heads for the keep
+//! (`Advance`); a noise it hears sends it to look (`Investigate`, from
+//! `hearing.rs`); a player it sees within [`SIGHT`] meters it hunts, groaning
+//! to call the others near it; one that has seen and heard nothing for a
+//! while goes looking for the nearest player, slowly (`Drift`).
+//!
+//! It finds its way on the navigation grid (`nav.rs`): up ramps, through
+//! doors and open cracks, down off ledges, round anything in the way. On the
+//! way it keeps clear of other zombies and follows the ground with a ray
+//! down, falling under the players' gravity off anything higher. The server
+//! writes each zombie's `Pose`, which every machine draws.
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
 use rand::Rng;
 
-use super::status::Status;
+use super::{
+    nav::{Fields, Goal, NavGrid, Wanted},
+    status::Status,
+};
 use crate::{
     config::{
-        GRAVITY, SURVIVAL_ARMLESS_DAMAGE, SURVIVAL_MAX_ALIVE, SURVIVAL_ONE_ARM_DAMAGE,
+        GRAVITY, NOISE_ALERT, SURVIVAL_ARMLESS_DAMAGE, SURVIVAL_DRIFT_SPEED, SURVIVAL_LOOK_SECS,
+        SURVIVAL_LOSE_SECS, SURVIVAL_MAX_ALIVE, SURVIVAL_ONE_ARM_DAMAGE, SURVIVAL_QUIET_SECS,
         SURVIVAL_SPAWN_SECS, SURVIVAL_ZOMBIE_STEP,
     },
     net::{Dead, Health, Mob, Out, Player, PlayerName, Pose, to_all},
     physics::Layer,
     server::{
         combat::Hits,
+        noise::{Noise, NoiseKind},
         players::{OwnHitbox, PlayerClient, hitbox, hitbox_shape},
     },
     survival::{
-        cracks::{CRACKS, climb, entry, route_len, way_to, waypoint},
+        cracks::{CRACKS, DOORS, entry},
         protocol::{BLOATER, BRUTE, CRAWLER, Fallen, Flash, LEAPER, RUNNER, WALKER},
     },
     weapon::WeaponKind,
@@ -35,8 +44,15 @@ use crate::{
 
 /// How far a zombie sees a player (when the walls don't hide them).
 const SIGHT: f32 = 18.0;
-/// Close enough to the next route point to head for the one after.
+/// Close enough to a place it was going to: it's there.
 const ARRIVE: f32 = 1.4;
+/// Seconds a zombie looking into a noise keeps at it before giving up.
+const INVESTIGATE_SECS: f32 = 20.0;
+/// Moving less than this in [`STUCK_SECS`] while trying to: it's stuck, and
+/// steps aside for [`DETOUR_SECS`].
+const STUCK: f32 = 0.3;
+const STUCK_SECS: f32 = 2.0;
+const DETOUR_SECS: f32 = 1.0;
 /// How quickly a zombie turns, radians a second.
 const TURN: f32 = 7.0;
 /// The steepest ground a zombie walks up: the up-component of its normal
@@ -181,13 +197,59 @@ pub fn scaled(k: &Kind, wave: u16) -> (f32, f32) {
     )
 }
 
+/// What a zombie is after.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mind {
+    /// Just through the wall: to the keep, by the door its crack leads to.
+    Advance,
+    /// Nothing seen or heard for a while: toward the nearest player, slowly.
+    Drift,
+    /// To where it heard something (`spot`, on the ground), then a look
+    /// round for `look` seconds.
+    Investigate { spot: Vec3, look: f32 },
+    /// After a player: straight at them in sight, else the way to them. It
+    /// has gone `unseen` seconds without seeing them, last at `last`.
+    Hunt {
+        prey: Entity,
+        unseen: f32,
+        last: Vec3,
+    },
+    /// After whoever is nearest, wherever they are (the `zombie` command's).
+    Frenzy,
+}
+
+impl Mind {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Mind::Advance => "advance",
+            Mind::Drift => "drift",
+            Mind::Investigate { .. } => "investigate",
+            Mind::Hunt { .. } => "hunt",
+            Mind::Frenzy => "frenzy",
+        }
+    }
+
+    /// After someone already: noises don't distract it.
+    pub fn hunting(&self) -> bool {
+        matches!(self, Mind::Hunt { .. } | Mind::Frenzy)
+    }
+}
+
 /// Server-only: a zombie's mind.
 #[derive(Component)]
 pub struct Zombie {
     pub kind: u8,
     pub crack: usize,
-    /// The next point on its crack's route (past the end: chase anyone).
-    pub next: usize,
+    pub mind: Mind,
+    /// Seconds since it last saw or heard anything.
+    pub quiet: f32,
+    /// Where it was when it last checked it was getting somewhere, how long
+    /// ago, and how long it has left stepping aside (and to which side).
+    pub stuck_at: Vec3,
+    pub stuck_for: f32,
+    pub detour: f32,
+    /// Where it's walking to this frame, on the ground (for `show_nav`).
+    pub heading: Vec3,
     pub speed: f32,
     pub yaw: f32,
     /// Seconds until it can swing again, and how far into a swing it is.
@@ -215,6 +277,70 @@ pub struct Zombie {
 }
 
 impl Zombie {
+    /// Change its mind for what it sees this frame (a player and where they
+    /// are), after `dt` seconds; `prey_at` says where a player is now, if
+    /// they're still up. True if it has just spotted someone.
+    pub fn think(
+        &mut self,
+        at: Vec3,
+        seen: Option<(Entity, Vec3)>,
+        prey_at: impl Fn(Entity) -> Option<Vec3>,
+        dt: f32,
+    ) -> bool {
+        self.quiet += dt;
+        if let Some((prey, pos)) = seen {
+            self.quiet = 0.0;
+            if self.mind == Mind::Frenzy {
+                return false;
+            }
+            let spotted = !self.mind.hunting();
+            self.mind = Mind::Hunt {
+                prey,
+                unseen: 0.0,
+                last: pos,
+            };
+            return spotted;
+        }
+        let flat = |v: Vec3| Vec2::new(v.x, v.z);
+        match &mut self.mind {
+            Mind::Hunt { prey, unseen, last } => {
+                *unseen += dt;
+                self.quiet = 0.0;
+                // Down, gone, or out of sight too long: where it last saw them.
+                if prey_at(*prey).is_none() || *unseen > SURVIVAL_LOSE_SECS {
+                    self.mind = Mind::Investigate {
+                        spot: *last - Vec3::Y * 0.9,
+                        look: SURVIVAL_LOOK_SECS,
+                    };
+                }
+            }
+            Mind::Investigate { spot, look } => {
+                if flat(at).distance(flat(*spot)) < ARRIVE * 1.2 {
+                    *look -= dt;
+                }
+                if *look <= 0.0 || self.quiet > INVESTIGATE_SECS {
+                    self.mind = Mind::Advance;
+                }
+            }
+            Mind::Advance if self.quiet > SURVIVAL_QUIET_SECS => self.mind = Mind::Drift,
+            _ => {}
+        }
+        false
+    }
+
+    /// It heard something at `spot` (on the ground): go and look, unless
+    /// it's after someone already.
+    pub fn hear(&mut self, spot: Vec3) {
+        if self.mind.hunting() {
+            return;
+        }
+        self.quiet = 0.0;
+        self.mind = Mind::Investigate {
+            spot,
+            look: SURVIVAL_LOOK_SECS,
+        };
+    }
+
     /// What its blows do, as many arms as it has left.
     pub fn damage(&self) -> f32 {
         let k = kind(self.kind).damage;
@@ -316,25 +442,33 @@ pub fn spawn(
     let inward = CRACKS[crack].inward;
     let yaw = (-inward.x).atan2(-inward.y);
     let body = rand::rng().random();
-    spawn_zombie(&mut commands, id, spawner.wave, crack, 0, pos, yaw, body);
+    spawn_zombie(
+        &mut commands,
+        id,
+        spawner.wave,
+        crack,
+        Mind::Advance,
+        pos,
+        yaw,
+        body,
+    );
 }
 
-/// A zombie of kind `id`, as tough as wave `wave` makes it, at `pos`,
-/// following crack `crack`'s route from point `next` (past the end: it goes
-/// for whoever is nearest), with body `variant` of its kind's
-/// (`survival::looks::variant`).
+/// A zombie of kind `id`, as tough as wave `wave` makes it, at `pos`, come
+/// through crack `crack` and thinking `mind`, with body `variant` of its
+/// kind's (`survival::looks::variant`).
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_zombie(
     commands: &mut Commands,
     id: u8,
     wave: u16,
     crack: usize,
-    next: usize,
+    mind: Mind,
     pos: Vec3,
     yaw: f32,
     variant: u8,
 ) {
-    let mut zombie = commands.spawn(zombie(id, wave, crack, next, pos, yaw, variant));
+    let mut zombie = commands.spawn(zombie(id, wave, crack, mind, pos, yaw, variant));
     match id {
         // People of every height: hit as tall as they are, the head where
         // this one's is.
@@ -376,7 +510,7 @@ fn zombie(
     id: u8,
     wave: u16,
     crack: usize,
-    next: usize,
+    mind: Mind,
     pos: Vec3,
     yaw: f32,
     variant: u8,
@@ -405,7 +539,12 @@ fn zombie(
         Zombie {
             kind: id,
             crack,
-            next,
+            mind,
+            quiet: 0.0,
+            stuck_at: pos,
+            stuck_for: 0.0,
+            detour: 0.0,
+            heading: pos,
             speed,
             yaw,
             cooldown: 0.0,
@@ -426,75 +565,185 @@ fn zombie(
 
 /// A player a zombie could go for.
 struct Prey {
+    entity: Entity,
     pos: Vec3,
 }
 
-/// Walk every zombie: toward a player it sees, else along its route.
-#[allow(clippy::type_complexity)]
+/// The keep door crack `crack`'s zombies make for.
+fn door_of(crack: usize) -> u8 {
+    CRACKS[crack].door as u8
+}
+
+/// Where a zombie is going this frame.
+enum Aim {
+    /// Straight at this point (a player in sight, on its level), unless
+    /// that walks it off a ledge: then by the way to them.
+    At(Vec3, Option<Goal>),
+    /// Along the field to `goal`, whose ground is at `feet`.
+    Via(Goal, Vec3),
+    /// Nowhere: it stands.
+    Stay,
+}
+
+/// Walk every zombie where its mind sends it.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn steer(
     time: Res<Time>,
     spatial: SpatialQuery,
-    mut zombies: Query<(&mut Zombie, &mut Pose, &Status), Without<Dead>>,
-    players: Query<&Pose, (With<Player>, Without<Zombie>, Without<Fallen>, Without<Out>)>,
+    grid: Option<Res<NavGrid>>,
+    fields: Res<Fields>,
+    mut wanted: ResMut<Wanted>,
+    mut zombies: Query<(Entity, &mut Zombie, &mut Pose, &Status), Without<Dead>>,
+    players: Query<(Entity, &Pose), (With<Player>, Without<Zombie>, Without<Fallen>, Without<Out>)>,
+    mut noise: MessageWriter<Noise>,
+    mut flash: MessageWriter<ToClients<Flash>>,
+    // Seconds until the next alert groan may be heard, so a horde spotting
+    // someone isn't a choir.
+    mut hush: Local<f32>,
 ) {
     let dt = time.delta_secs();
-    let prey: Vec<Prey> = players.iter().map(|pose| Prey { pos: pose.pos }).collect();
-    let crowd: Vec<Vec3> = zombies.iter().map(|z| z.1.pos).collect();
+    *hush -= dt;
+    let prey: Vec<Prey> = players
+        .iter()
+        .map(|(entity, pose)| Prey {
+            entity,
+            pos: pose.pos,
+        })
+        .collect();
+    let prey_at = |e: Entity| prey.iter().find(|p| p.entity == e).map(|p| p.pos);
+    let crowd: Vec<Vec3> = zombies.iter().map(|z| z.2.pos).collect();
     let walls = SpatialQueryFilter::from_mask(Layer::World);
-    let mut rng = rand::rng();
+    let flat = |v: Vec3| Vec2::new(v.x, v.z);
+    wanted.0.clear();
+    let mut want = |goal: Goal, feet: Vec3| {
+        if !wanted.0.iter().any(|w| w.0 == goal) {
+            wanted.0.push((goal, feet));
+        }
+    };
 
-    for (mut zombie, mut pose, status) in &mut zombies {
+    for (entity, mut zombie, mut pose, status) in &mut zombies {
         // A leaper mid-leap is moved by `kinds::leap`.
         if zombie.leap.busy() {
             continue;
         }
         let at = pose.pos;
-        let flat = |v: Vec3| Vec2::new(v.x, v.z);
-        // Someone to chase: in sight, or anyone once inside the keep.
-        let arrived = zombie.next >= route_len(zombie.crack);
-        let point = (!arrived).then(|| waypoint(zombie.crack, zombie.next));
+        let dist = |p: &&Prey| p.pos.distance(at);
         let seen = prey
             .iter()
-            .filter(|p| {
-                let d = p.pos.distance(at);
-                arrived || (d < SIGHT && can_see(&spatial, &walls, at, p.pos))
-            })
-            .min_by(|a, b| a.pos.distance(at).total_cmp(&b.pos.distance(at)));
-        // Up on a platform or the roof: by the ramp that leads there.
-        let climbing = seen.and_then(|p| climb(at, p.pos));
-        let goal = match seen {
-            _ if let Some(climbing) = climbing => climbing,
-            // In sight: straight for them. Otherwise by a door if the keep's
-            // wall is between.
-            Some(p) if !arrived || can_see(&spatial, &walls, at, p.pos) => flat(p.pos),
-            Some(p) => way_to(flat(at), flat(p.pos)),
-            None if let Some(point) = point => point,
-            // Nobody left standing: mill about in the keep.
-            None => Vec2::new(rng.random_range(-3.0..3.0), rng.random_range(-3.0..3.0)),
-        };
-        if let Some(point) = point
-            && flat(at).distance(point) < ARRIVE
-        {
-            zombie.next += 1;
+            .filter(|p| dist(p) < SIGHT && can_see(&spatial, &walls, at, p.pos))
+            .min_by(|a, b| dist(a).total_cmp(&dist(b)));
+        if zombie.think(at, seen.map(|p| (p.entity, p.pos)), prey_at, dt) {
+            noise.write(Noise {
+                at,
+                radius: NOISE_ALERT,
+                from: Some(entity),
+                kind: NoiseKind::Alert,
+            });
+            if *hush <= 0.0 {
+                *hush = 0.4;
+                flash.write(to_all(Flash::Alert { at }));
+            }
         }
 
+        // Who it's after, and how it gets there.
+        let target = match zombie.mind {
+            Mind::Hunt { prey, .. } => prey_at(prey).map(|p| (prey, p)),
+            Mind::Drift | Mind::Frenzy => prey
+                .iter()
+                .min_by(|a, b| dist(a).total_cmp(&dist(b)))
+                .map(|p| (p.entity, p.pos)),
+            _ => None,
+        };
+        let in_sight = |who: Entity| seen.is_some_and(|p| p.entity == who);
+        let aim = match (zombie.mind, target) {
+            (_, Some((who, p))) if in_sight(who) && (p.y - at.y).abs() < 1.0 => {
+                Aim::At(p, Some(Goal::Player(who)))
+            }
+            (_, Some((who, p))) => Aim::Via(Goal::Player(who), p - Vec3::Y * 0.9),
+            (Mind::Investigate { spot, .. }, _) => {
+                match grid.as_ref().and_then(|g| g.node_at(spot)) {
+                    Some(node) => Aim::Via(Goal::Spot(node), spot),
+                    None => Aim::At(spot + Vec3::Y * 0.9, None),
+                }
+            }
+            (Mind::Advance, _) => {
+                let door = door_of(zombie.crack);
+                let inside = DOORS[door as usize][1];
+                if flat(at).distance(inside) < ARRIVE {
+                    Aim::Stay
+                } else {
+                    Aim::Via(Goal::Door(door), Vec3::new(inside.x, 0.0, inside.y))
+                }
+            }
+            _ => Aim::Stay,
+        };
+        // Where to step toward, whether that's off a ledge on purpose, and
+        // whether it's following the grid (which keeps clear of walls).
+        let mut drops = false;
+        let mut on_path = false;
+        // Straight on would step off a ledge: by the way there instead.
+        let aim = match aim {
+            Aim::At(p, Some(goal))
+                if {
+                    let ahead = (flat(p) - flat(at)).normalize_or_zero() * 0.6;
+                    ground(&spatial, &walls, at + Vec3::new(ahead.x, 0.0, ahead.y))
+                        .is_none_or(|f| f < at.y - SURVIVAL_ZOMBIE_STEP)
+                } =>
+            {
+                Aim::Via(goal, p - Vec3::Y * 0.9)
+            }
+            aim => aim,
+        };
+        let goal = match aim {
+            Aim::At(p, _) => Some(flat(p)),
+            Aim::Via(goal, feet) => {
+                want(goal, feet);
+                let near = flat(feet).distance(flat(at)) < 2.0 && (feet.y + 0.9 - at.y).abs() < 1.0;
+                let along = grid.as_ref().and_then(|g| {
+                    let node = g.node_at(at - Vec3::Y * 0.9)?;
+                    g.toward(fields.get(goal)?, node, at - Vec3::Y * 0.9)
+                });
+                match along {
+                    Some((p, drop)) if !near => {
+                        drops = drop;
+                        on_path = true;
+                        Some(flat(p))
+                    }
+                    _ => Some(flat(feet)),
+                }
+            }
+            Aim::Stay => None,
+        };
+
         let reach = kind(zombie.kind).reach;
-        // Within reach, and not above or below it (where `attack` won't swing).
-        let close = seen.is_some_and(|p| {
-            flat(p.pos).distance(flat(at)) < reach * 0.9 && (p.pos.y - at.y).abs() < 1.4
+        // Within reach of who it's after, and not above or below them (where
+        // `attack` won't swing).
+        let close = target.is_some_and(|(_, p)| {
+            flat(p).distance(flat(at)) < reach * 0.9 && (p.y - at.y).abs() < 1.4
         });
         let mut speed = zombie.speed * status.speed_scale();
+        if zombie.mind == Mind::Drift {
+            speed *= SURVIVAL_DRIFT_SPEED;
+        }
         if zombie.stagger > 0.0 {
             zombie.stagger -= dt;
             speed *= 0.25;
         }
-        if close || zombie.swing.is_some() {
+        if close || zombie.swing.is_some() || goal.is_none() {
             speed = 0.0;
         }
+        let goal = goal.unwrap_or(flat(at));
+        zombie.heading = Vec3::new(goal.x, at.y - 0.9, goal.y);
         let mut dir = (goal - flat(at)).normalize_or_zero();
         if speed > 0.0 {
-            dir = avoid_walls(&spatial, &walls, at, dir);
+            dir = unstick(&mut zombie, at, dir, dt);
+            if !on_path {
+                dir = avoid_walls(&spatial, &walls, at, dir);
+            }
             dir = (dir + keep_apart(&crowd, at)).normalize_or_zero();
+        } else {
+            zombie.stuck_for = 0.0;
+            zombie.stuck_at = at;
         }
         let step = dir * speed * dt + std::mem::take(&mut zombie.shove);
         let mut next = at + Vec3::new(step.x, 0.0, step.y);
@@ -504,8 +753,13 @@ pub fn steer(
             next = at;
             ground(&spatial, &walls, at)
         });
-        // Going up a ramp, it doesn't step off the side: it waits for room.
-        if climbing.is_some() && next != at && floor.is_none_or(|f| f < at.y - SURVIVAL_ZOMBIE_STEP)
+        // It doesn't step off a ledge (the side of a ramp, a platform's edge)
+        // unless its way goes down there: it waits for room.
+        let on_ground = zombie.fall == 0.0;
+        if !drops
+            && on_ground
+            && next != at
+            && floor.is_none_or(|f| f < at.y - SURVIVAL_ZOMBIE_STEP)
         {
             next = at;
             floor = ground(&spatial, &walls, at);
@@ -518,10 +772,9 @@ pub fn steer(
         }
 
         // Face where it's going, or whoever it's about to hit.
-        let face = if close {
-            (goal - flat(at)).normalize_or_zero()
-        } else {
-            dir
+        let face = match target {
+            Some((_, p)) if close => (flat(p) - flat(at)).normalize_or_zero(),
+            _ => dir,
         };
         if face != Vec2::ZERO {
             let want = (-face.x).atan2(-face.y);
@@ -552,6 +805,31 @@ pub fn steer(
     }
 }
 
+/// Every [`STUCK_SECS`], check a zombie trying to move got somewhere; if it
+/// didn't, it steps off to one side (either) for a moment. `detour` counts
+/// down that moment, its sign the side.
+fn unstick(zombie: &mut Zombie, at: Vec3, dir: Vec2, dt: f32) -> Vec2 {
+    zombie.stuck_for += dt;
+    if zombie.stuck_for > STUCK_SECS {
+        if zombie.stuck_at.distance(at) < STUCK && zombie.detour == 0.0 {
+            let side = if rand::rng().random::<bool>() {
+                1.0
+            } else {
+                -1.0
+            };
+            zombie.detour = DETOUR_SECS * side;
+        }
+        zombie.stuck_for = 0.0;
+        zombie.stuck_at = at;
+    }
+    if zombie.detour == 0.0 {
+        return dir;
+    }
+    let side = zombie.detour.signum();
+    zombie.detour = (zombie.detour.abs() - dt).max(0.0) * side;
+    Vec2::from_angle(1.2 * side).rotate(dir)
+}
+
 /// No wall between a zombie's eyes and a player's chest.
 pub(super) fn can_see(
     spatial: &SpatialQuery,
@@ -569,12 +847,14 @@ pub(super) fn can_see(
         .is_none()
 }
 
-/// Turn away from what's just ahead: three rays at knee height, straight
-/// on and 35 degrees to each side. Take the clear side nearer the goal. A
-/// slope gentle enough to walk up (a ramp) isn't in the way.
+/// Off the grid (heading straight for someone), turn away from what's just
+/// ahead: three rays just above a step's height, straight on and 35 degrees
+/// to each side. Take the clear side nearer the goal. A slope gentle enough
+/// to walk up (a ramp) isn't in the way, nor is anything low enough to step
+/// onto.
 fn avoid_walls(spatial: &SpatialQuery, walls: &SpatialQueryFilter, at: Vec3, dir: Vec2) -> Vec2 {
     const LOOK: f32 = 1.3;
-    let knee = at - Vec3::Y * 0.5;
+    let knee = at - Vec3::Y * (0.9 - SURVIVAL_ZOMBIE_STEP - 0.05);
     let blocked = |d: Vec2| {
         Dir3::new(Vec3::new(d.x, 0.0, d.y))
             .ok()
@@ -764,6 +1044,83 @@ mod tests {
     use rand::{SeedableRng, rngs::StdRng};
 
     use super::*;
+
+    fn calm() -> Zombie {
+        Zombie {
+            kind: WALKER,
+            crack: 0,
+            mind: Mind::Advance,
+            quiet: 0.0,
+            stuck_at: Vec3::ZERO,
+            stuck_for: 0.0,
+            detour: 0.0,
+            heading: Vec3::ZERO,
+            speed: 1.0,
+            yaw: 0.0,
+            cooldown: 0.0,
+            swing: None,
+            shove: Vec2::ZERO,
+            leap: default(),
+            leap_wait: 0.5,
+            slam: None,
+            stagger: 0.0,
+            fall: 0.0,
+            limbs: None,
+            lost: 0,
+            scale: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_noise_draws_a_calm_zombie_but_not_a_hunting_one() {
+        let at = Vec3::new(0.0, 0.9, 0.0);
+        let mut z = calm();
+        z.hear(Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(z.mind.name(), "investigate");
+        // Spotting someone beats any noise, and a noise doesn't undo it.
+        let prey = Entity::from_raw_u32(7).unwrap();
+        let them = Vec3::new(5.0, 0.9, 5.0);
+        assert!(z.think(at, Some((prey, them)), |_| Some(them), 0.1));
+        z.hear(Vec3::new(-10.0, 0.0, 0.0));
+        assert_eq!(z.mind.name(), "hunt");
+        // Seeing them again isn't spotting them again.
+        assert!(!z.think(at, Some((prey, them)), |_| Some(them), 0.1));
+    }
+
+    #[test]
+    fn a_hunter_that_loses_sight_goes_where_it_last_saw_them() {
+        let at = Vec3::new(0.0, 0.9, 0.0);
+        let mut z = calm();
+        let prey = Entity::from_raw_u32(7).unwrap();
+        let them = Vec3::new(5.0, 0.9, 5.0);
+        z.think(at, Some((prey, them)), |_| Some(them), 0.1);
+        let mut t = 0.0;
+        while z.mind.hunting() {
+            z.think(at, None, |_| Some(Vec3::new(30.0, 0.9, 0.0)), 0.1);
+            t += 0.1;
+            assert!(t < SURVIVAL_LOSE_SECS + 1.0, "still hunting");
+        }
+        assert!(t > SURVIVAL_LOSE_SECS - 0.2, "{t}");
+        let Mind::Investigate { spot, .. } = z.mind else {
+            panic!("{}", z.mind.name());
+        };
+        assert!(spot.distance(Vec3::new(5.0, 0.0, 5.0)) < 1e-4, "{spot}");
+        // There, it looks round, then heads for the keep again.
+        for _ in 0..((SURVIVAL_LOOK_SECS / 0.1) as usize + 2) {
+            z.think(Vec3::new(5.0, 0.9, 5.0), None, |_| None, 0.1);
+        }
+        assert_eq!(z.mind.name(), "advance");
+    }
+
+    #[test]
+    fn a_quiet_zombie_drifts_toward_players() {
+        let mut z = calm();
+        let at = Vec3::new(0.0, 0.9, 30.0);
+        for _ in 0..((SURVIVAL_QUIET_SECS / 0.1) as usize + 2) {
+            z.think(at, None, |_| None, 0.1);
+        }
+        assert_eq!(z.mind.name(), "drift");
+    }
 
     #[test]
     fn early_waves_are_walkers() {

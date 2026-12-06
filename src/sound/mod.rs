@@ -5,16 +5,45 @@
 //!
 //! To add a sound: make it with `scripts/sounds.py`, add a field to
 //! [`Sounds`], load it in `make_sounds`, and call [`play`] where it should be
-//! heard.
+//! heard: [`play`] for your own (your gun, the UI), [`play_at`] for one made
+//! somewhere in the world, which comes from that side.
+//!
+//! The camera carries the ears ([`SpatialListener`]). Bevy's spatial sound
+//! only pans between them here: its own fall-off with distance (one over the
+//! distance squared) would silence a shot ten meters away, so it is scaled
+//! away and [`faded`] does that job instead.
 
 use std::sync::Arc;
 
-use bevy::{audio::Volume, prelude::*};
+use bevy::{
+    audio::{SpatialScale, Volume},
+    prelude::*,
+};
 
-use crate::weapon::WeaponKind;
+use crate::{render::WorldCamera, weapon::WeaponKind};
+
+mod steps;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, make_sounds);
+    app.add_systems(PreStartup, make_sounds)
+        .add_systems(Update, give_ears);
+    steps::plugin(app);
+}
+
+/// How far apart the ears are, in meters.
+const EAR_GAP: f32 = 0.3;
+/// Shrinks the world for Bevy's spatial sound until every sound is "close":
+/// left and right still differ (they're compared as a ratio), the volume
+/// doesn't.
+const NO_FALLOFF: f32 = 0.001;
+
+/// Put the ears on the camera.
+fn give_ears(cameras: Query<Entity, Added<WorldCamera>>, mut commands: Commands) {
+    for camera in &cameras {
+        commands
+            .entity(camera)
+            .insert(SpatialListener::new(EAR_GAP));
+    }
 }
 
 #[derive(Resource)]
@@ -40,6 +69,9 @@ pub struct Sounds {
     /// A duelist reaching their mark, and the bell for "Draw!".
     pub duel_mark: Handle<AudioSource>,
     pub duel_draw: Handle<AudioSource>,
+    /// A footstep on dirt, and on wood (the ramps, the keep's roof).
+    pub step_dirt: Handle<AudioSource>,
+    pub step_wood: Handle<AudioSource>,
     /// Survival (`survival/sounds.rs`).
     pub survival: SurvivalSounds,
 }
@@ -77,6 +109,34 @@ pub fn play(commands: &mut Commands, sound: &Handle<AudioSource>, volume: f32) {
     commands.spawn((
         AudioPlayer::new(sound.clone()),
         PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume)),
+    ));
+}
+
+/// Play a sound made at `at`, heard from that side, at `volume` (already
+/// faded for distance: see [`faded`]). Nothing if it's too faint to hear.
+pub fn play_at(commands: &mut Commands, sound: &Handle<AudioSource>, volume: f32, at: Vec3) {
+    play_at_speed(commands, sound, volume, at, 1.0);
+}
+
+/// [`play_at`], sped up or slowed down (which raises or lowers its pitch).
+pub fn play_at_speed(
+    commands: &mut Commands,
+    sound: &Handle<AudioSource>,
+    volume: f32,
+    at: Vec3,
+    speed: f32,
+) {
+    if volume < 0.005 {
+        return;
+    }
+    commands.spawn((
+        AudioPlayer::new(sound.clone()),
+        PlaybackSettings::DESPAWN
+            .with_volume(Volume::Linear(volume))
+            .with_speed(speed)
+            .with_spatial(true)
+            .with_spatial_scale(SpatialScale::new(NO_FALLOFF)),
+        Transform::from_translation(at),
     ));
 }
 
@@ -126,6 +186,8 @@ fn make_sounds(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>)
         flint_reload: load(recorded!("flint_reload")),
         duel_mark: load(recorded!("duel_mark")),
         duel_draw: load(recorded!("duel_draw")),
+        step_dirt: load(recorded!("step_dirt")),
+        step_wood: load(recorded!("step_wood")),
         survival: SurvivalSounds {
             groan: load(recorded!("groan")),
             crawl: load(recorded!("crawl")),

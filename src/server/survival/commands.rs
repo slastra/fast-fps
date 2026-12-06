@@ -7,8 +7,9 @@ use bevy::prelude::*;
 use super::{
     RunClock, draft,
     loadout::Vigor,
-    zombies::{Spawner, Zombie, spawn_zombie},
+    zombies::{Mind, Spawner, Zombie, spawn_zombie},
 };
+use crate::server::noise::{Noise, NoiseKind};
 use crate::{
     console::{ConsoleAppExt, ConsoleCommand, Print},
     net::{Health, Kit, Player, Pose, WeaponMods},
@@ -28,8 +29,18 @@ pub(super) fn plugin(app: &mut App) {
     )
     .console_command(
         "zombie",
-        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>]",
-        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random)",
+        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>] [calm]",
+        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random), calm makes it head for the keep and go by what it sees and hears instead",
+    )
+    .console_command(
+        "show_nav",
+        "",
+        "survival: draw where zombies can walk near you and where each is heading (host)",
+    )
+    .console_command(
+        "noise",
+        "<x> <z> [radius]",
+        "survival: a loud noise there now, for zombies to hear (host); radius in meters, 30 if not given",
     )
     .console_command("next_wave", "", "survival: end the breather now (host)")
     .console_command(
@@ -95,6 +106,8 @@ pub fn test_commands(
     mut offers: Query<(&Player, &mut Offer)>,
     mut spawner: ResMut<Spawner>,
     mut print: MessageWriter<Print>,
+    mut noise: MessageWriter<Noise>,
+    mut show_nav: ResMut<super::nav::ShowNav>,
     mut commands: Commands,
 ) {
     for cmd in cmds.read() {
@@ -111,6 +124,23 @@ pub fn test_commands(
                     }
                     _ => {
                         print.write(Print::error("offer one to three cards, on the host"));
+                    }
+                }
+            }
+            "show_nav" => show_nav.0 = !show_nav.0,
+            "noise" => {
+                let num = |i: usize| cmd.args.get(i).and_then(|a| a.parse::<f32>().ok());
+                match (num(0), num(1)) {
+                    (Some(x), Some(z)) => {
+                        noise.write(Noise {
+                            at: Vec3::new(x, 0.1, z),
+                            radius: num(2).unwrap_or(30.0),
+                            from: None,
+                            kind: NoiseKind::Blast,
+                        });
+                    }
+                    _ => {
+                        print.write(Print::error("noise needs x z"));
                     }
                 }
             }
@@ -172,8 +202,14 @@ pub fn test_commands(
                     .and_then(|i| cmd.args.get(i + 1))
                     .and_then(|n| n.parse::<u8>().ok())
                     .unwrap_or_else(|| rand::Rng::random(&mut rand::rng()));
-                // Past the end of its route, so it goes for the nearest player.
-                spawn_zombie(&mut commands, id, wave, 0, usize::MAX, at, yaw, body);
+                // Calm: like one through a crack. Else straight for the
+                // nearest player.
+                let mind = if cmd.args.iter().any(|a| a == "calm") {
+                    Mind::Advance
+                } else {
+                    Mind::Frenzy
+                };
+                spawn_zombie(&mut commands, id, wave, 0, mind, at, yaw, body);
             }
             _ => {}
         }

@@ -17,7 +17,7 @@ use crate::{
     net::{Exploded, Projectile},
     physics::Layer,
     render::{WorldCamera, no_shadow},
-    sound::{Sounds, play},
+    sound::{Sounds, play_at},
     weapon::{GRENADE, WeaponKind},
 };
 
@@ -180,7 +180,7 @@ fn follow_grenades(
             let distance = listener.translation().distance(transform.translation);
             let volume = (1.0 - distance / 40.0).clamp(0.0, 1.0) * 0.5;
             if volume > 0.02 {
-                play(&mut commands, &sounds.bounce, volume);
+                play_at(&mut commands, &sounds.bounce, volume, transform.translation);
             }
         }
         seen.at = transform.translation;
@@ -273,7 +273,7 @@ fn explosions(
         // The bang carries far; the shake is for those close by.
         let distance = listener.translation().distance(at);
         let volume = (1.0 - distance / 140.0).clamp(0.08, 1.0);
-        play(&mut commands, &sounds.explode, volume);
+        play_at(&mut commands, &sounds.explode, volume, at);
         let shake = (1.0 - distance / (GRENADE.radius * 3.0)).clamp(0.0, 1.0);
         if shake > 0.0 {
             arsenal.kick_punch += Vec2::new(rng.random_range(-1.0..1.0), 1.0) * 4.0 * shake;

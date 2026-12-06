@@ -152,7 +152,11 @@ Check: `scripts/harness.sh -s 1600x900 tests/harness/look.cfg` and look at the s
    <take>` trims the one you like, levels it and writes `assets/sounds/<name>.wav`.
 3. Add a field to `Sounds` in `src/sound/mod.rs` and load it in `make_sounds` with
    `load(recorded!("<name>"))`. Keep sounds short; they are built into the binary.
-4. Play it with `play(&mut commands, &sounds.your_sound, volume)`.
+4. Play it with `play(&mut commands, &sounds.your_sound, volume)` if it's yours (your gun,
+   the interface), or `play_at(&mut commands, &sounds.your_sound, volume, where)` if it's made
+   somewhere in the world, so it's heard from that side. Fade the volume for distance with
+   `faded(volume, distance, range)`; Bevy's own fall-off is turned off (`sound/mod.rs` says
+   why). If zombies should hear it too, write a `Noise` on the server (`server/noise.rs`).
 
 The model puts follow-up noises (a pump, a bolt) seconds after the main sound, so make those
 on their own and mix them in: see `pump` and `bolt` in `scripts/sounds.py`.

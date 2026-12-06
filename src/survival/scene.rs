@@ -657,7 +657,7 @@ fn flashes(
             Flash::Fire { .. } => count.fires += 1,
             Flash::Heal { .. } => count.heals += 1,
             Flash::Gas { .. } => count.gases += 1,
-            Flash::Dust { .. } => {}
+            Flash::Dust { .. } | Flash::Alert { .. } => {}
         }
         match *flash {
             Flash::Arc { from, to } => {
@@ -752,6 +752,8 @@ fn flashes(
                     no_shadow(),
                 ));
             }
+            // Only heard (`sounds.rs`).
+            Flash::Alert { .. } => {}
         }
     }
 }

@@ -63,10 +63,10 @@ pub struct Ramp {
     pub width: f32,
 }
 
-/// Every ramp, for building them and for zombies finding their way up
-/// (`server/survival/zombies.rs`): first the one onto the keep's roof from
-/// the west, then one onto each corner platform, running along x toward the
-/// middle of the arena.
+/// Every ramp, for building them and for footsteps on wood
+/// (`sound/steps.rs`): first the one onto the keep's roof from the west, then
+/// one onto each corner platform, running along x toward the middle of the
+/// arena. (Zombies find them on their own: `server/survival/nav.rs`.)
 pub const RAMPS: [Ramp; 5] = [
     Ramp {
         low: Vec3::new(-16.5, 0.0, 0.0),

@@ -34,6 +34,8 @@ tests/harness/survival_fall.cfg
 tests/harness/fit.cfg
 # Zombies walk up ramps to someone on a platform or the roof, and keep their feet down.
 -t 150 tests/harness/survival_ramp.cfg
+-t 150 tests/harness/survival_nav.cfg
+-t 150 tests/harness/survival_hearing.cfg
 -t 150 tests/harness/survival_ground.cfg
 # Zombies lose legs and arms to gunfire, and crawl on without a leg.
 tests/harness/survival_limbs.cfg

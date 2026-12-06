@@ -3,7 +3,8 @@
 //! the gong when it's cleared), the zombies (groans, a leaper's screech, a
 //! bloater bursting, a blow landing on you), what happens to you (a card,
 //! going down, being healed, an ammo box) and the special ammo (fire, ice,
-//! shock). Sounds made in the world fade with distance from the camera.
+//! shock). Sounds made in the world come from where they were made, and fade
+//! with distance from the camera.
 
 use bevy::{platform::collections::HashMap, prelude::*};
 use rand::Rng;
@@ -16,7 +17,7 @@ use super::{
 use crate::{
     net::{Damaged, Dead, LocalId, Mob, Player, Pose},
     render::WorldCamera,
-    sound::{Sounds, faded, play},
+    sound::{Sounds, faded, play, play_at},
     weapon::WeaponKind,
 };
 
@@ -57,7 +58,7 @@ fn run_cues(
             if opened & (1 << i) != 0 {
                 let at = Vec3::new(crack.at.x, 1.0, crack.at.y);
                 let d = ears.translation().distance(at);
-                play(&mut commands, &s.breach, faded(0.9, d, 90.0).max(0.15));
+                play_at(&mut commands, &s.breach, faded(0.9, d, 90.0).max(0.15), at);
             }
         }
     }
@@ -100,6 +101,8 @@ fn flash_cues(
         let (sound, at, volume, range) = match *flash {
             Flash::Gas { at, .. } => (&s.bloat, at, 1.0, 45.0),
             Flash::Heal { at } => (&s.revive, at, 0.7, 30.0),
+            // A zombie that has seen you: loud, so you know.
+            Flash::Alert { at } => (&s.groan, at, 0.8, 35.0),
             // One zap a frame, however many arcs.
             Flash::Arc { from, .. } if !zapped => {
                 zapped = true;
@@ -108,9 +111,7 @@ fn flash_cues(
             _ => continue,
         };
         let volume = faded(volume, ears.translation().distance(at), range);
-        if volume > 0.01 {
-            play(&mut commands, sound, volume);
-        }
+        play_at(&mut commands, sound, volume, at);
     }
 }
 
@@ -155,14 +156,19 @@ fn zombie_cues(
         });
         let gained = mob.flags & !h.flags;
         if gained & BURNING != 0 {
-            play(&mut commands, &s.ignite, faded(0.6, d, 30.0));
+            play_at(&mut commands, &s.ignite, faded(0.6, d, 30.0), pose.pos);
         }
         if gained & FROZEN != 0 {
-            play(&mut commands, &s.freeze, faded(0.7, d, 30.0));
+            play_at(&mut commands, &s.freeze, faded(0.7, d, 30.0), pose.pos);
         }
         if mob.kind == LEAPER && pose.flags & !h.pose & Pose::CROUCH != 0 {
             // The tell: loud and far-reaching, it's a warning.
-            play(&mut commands, &s.screech, faded(1.0, d, 40.0).max(0.2));
+            play_at(
+                &mut commands,
+                &s.screech,
+                faded(1.0, d, 40.0).max(0.2),
+                pose.pos,
+            );
         }
         h.flags = mob.flags;
         h.pose = pose.flags;
@@ -176,7 +182,7 @@ fn zombie_cues(
                 } else {
                     &s.groan
                 };
-                play(&mut commands, sound, faded(0.55, d, 28.0));
+                play_at(&mut commands, sound, faded(0.55, d, 28.0), pose.pos);
             }
         }
     }
@@ -197,7 +203,13 @@ fn blows(
             && hit.weapon == WeaponKind::Knife
             && players.get(hit.target).is_ok_and(|p| p.owner == local.0)
         {
-            play(&mut commands, &sounds.survival.claw, 0.7);
+            // From the side the blow came from.
+            play_at(
+                &mut commands,
+                &sounds.survival.claw,
+                0.7,
+                hit.point - hit.dir,
+            );
         }
     }
 }

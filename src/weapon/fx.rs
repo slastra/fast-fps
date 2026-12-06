@@ -10,7 +10,7 @@ use crate::{
     avatar::rig::AvatarRig,
     net::{Player, ShotFx},
     render::{WorldCamera, no_shadow},
-    sound::{Sounds, play},
+    sound::{Sounds, play_at},
 };
 
 const MAX_DECALS: usize = 300;
@@ -305,7 +305,7 @@ fn remote_shots(
             } else {
                 &sounds.shots[shot.weapon.index()]
             };
-            play(&mut commands, sound, volume);
+            play_at(&mut commands, sound, volume, shot.origin);
             continue;
         }
         commands.spawn((
@@ -319,7 +319,12 @@ fn remote_shots(
             FlashLight(0.05),
         ));
         let volume = (1.0 - distance / 90.0).clamp(0.05, 1.0) * 0.45;
-        play(&mut commands, &sounds.shots[shot.weapon.index()], volume);
+        play_at(
+            &mut commands,
+            &sounds.shots[shot.weapon.index()],
+            volume,
+            start,
+        );
     }
 }
 

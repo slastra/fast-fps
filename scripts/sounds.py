@@ -247,6 +247,19 @@ SOUNDS = {
         1.2,
         False,
     ),
+    # Footsteps: one step each; the game plays them at varied pitch.
+    "step_dirt": (
+        "A single footstep of a boot on packed dirt and fine gravel outdoors: one soft, "
+        "dry crunch. Very short, one step only.",
+        0.35,
+        True,
+    ),
+    "step_wood": (
+        "A single footstep of a boot on thick wooden planks outdoors: one hollow, solid "
+        "knock. Very short, one step only.",
+        0.35,
+        True,
+    ),
     "ammo": (
         "Picking up a box of ammunition: a quick rattle of cartridges and a solid metal "
         "clack. Very short.",

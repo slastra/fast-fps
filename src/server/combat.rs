@@ -133,6 +133,7 @@ pub struct Hits<'w, 's> {
     died: MessageWriter<'w, Died>,
     pub landed: MessageWriter<'w, HitLanded>,
     booms: MessageWriter<'w, Boom>,
+    pub noise: MessageWriter<'w, super::noise::Noise>,
 }
 
 impl Hits<'_, '_> {
@@ -508,6 +509,11 @@ pub fn receive_fire(
             }
             loaded.insert(shooter, now + def.reload_secs);
         }
+        hits.noise.write(super::noise::Noise::of_weapon(
+            message.weapon,
+            message.origin,
+            shooter,
+        ));
         for effect in shoot(
             &spatial,
             &mut hits,
@@ -535,6 +541,11 @@ pub fn receive_bot_shots(
         if !hits.allows(shot.shooter, shot.weapon) {
             continue;
         }
+        hits.noise.write(super::noise::Noise::of_weapon(
+            shot.weapon,
+            shot.origin,
+            shot.shooter,
+        ));
         for effect in shoot(
             &spatial,
             &mut hits,
@@ -587,6 +598,11 @@ pub fn receive_melee(
             KNIFE.slash_secs
         };
         ready.insert(attacker, now + interval);
+        hits.noise.write(super::noise::Noise::of_weapon(
+            WeaponKind::Knife,
+            message.origin,
+            attacker,
+        ));
 
         let attacker_id = hits.owners.get(attacker).map(|p| p.owner).unwrap_or(0);
         let filter = SpatialQueryFilter::from_mask([Layer::World, Layer::Hitbox])

@@ -34,7 +34,7 @@ src/
 
   survival/      Co-op survival (`mode survival`), shared and as you see it.
     cards.rs       The card table, and what a hand of cards adds up to.
-    cracks.rs      The cracks (opened breaches in the wall), routes to the keep, its doors.
+    cracks.rs      The cracks (opened breaches in the wall), the keep's doors.
     looks.rs       Each kind of zombie: its eight bodies, dot eyes, gait.
     forms.rs       The bloater's body, modeled part by part.
     sounds.rs      Groans, the leaper's screech, the horn and gong, breaking stone, and more.
@@ -71,10 +71,12 @@ src/
     bots.rs        Practice bots and the `bot` commands. Dueling bots fire back.
     rules.rs       Game modes: `mode`, the `Rules`, `Died`, and the other hooks a mode uses.
     duel.rs        The duel game mode (`mode duel`): rounds, marks, who's in and out.
-    survival/      Survival's rules: waves, zombies and their kinds, going down, drops, the
-                   draft, ammo effects, limbs, and its lines in the game's log.
+    survival/      Survival's rules: waves, zombies and their kinds and minds, the grid they
+                   find their way on (nav.rs), what they hear, going down, drops, the draft,
+                   ammo effects, limbs, and its lines in the game's log.
     admin.rs       Who runs a dedicated server's game, and their commands from afar.
     log.rs         The game's log: lines a dedicated server prints for after a session.
+    noise.rs       Noises for a mode's creatures to hear: shots, blasts, running, landing.
 
   player/        The character you control.
     mod.rs         Spawning it, reporting its position, respawning.
@@ -118,7 +120,8 @@ src/
     crosshair.rs   Accuracy crosshair, reload bar, scope.
     panels.rs      Health, weapon and ammo, slots, status, scoreboard.
     feed.rs        The kill feed.
-  sound/         Sound effects, embedded from assets/sounds/.
+  sound/         Sound effects, embedded from assets/sounds/, heard from where they're made;
+                 footsteps (steps.rs).
   debug/         Commands for testing: screenshot, tp, look, r_* switches, the probe, and fit
                  (state / assert / wait_until).
 

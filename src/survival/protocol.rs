@@ -113,4 +113,6 @@ pub enum Flash {
     Heal { at: Vec3 },
     /// A bloater burst: gas hanging there for a while.
     Gas { at: Vec3, radius: f32, secs: f32 },
+    /// A zombie has spotted someone and calls the others: a groan.
+    Alert { at: Vec3 },
 }
