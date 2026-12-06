@@ -1,5 +1,5 @@
 //! Survival's sounds, played on every player's machine from what the server
-//! replicates: the run's cues (a crack breaking open, the horn for a wave,
+//! replicates: the run's cues (a crack breaking open, war drums for a wave,
 //! the gong when it's cleared), the zombies (groans, a leaper's screech, a
 //! bloater bursting, a blow landing on you), what happens to you (a card,
 //! going down, being healed, an ammo box) and the special ammo (fire, ice,
@@ -31,7 +31,7 @@ pub(super) fn plugin(app: &mut App) {
 /// Where the ears are.
 type Listener<'w, 's> = Single<'w, 's, &'static GlobalTransform, With<WorldCamera>>;
 
-/// The horn when a wave starts, the gong when it's cleared, and stone
+/// War drums when a wave starts, the gong when it's cleared, and stone
 /// giving way where a crack opens.
 fn run_cues(
     me: Res<Me>,
@@ -48,7 +48,7 @@ fn run_cues(
     if let Some((phase, cracks)) = *seen {
         if phase != run.phase {
             match run.phase {
-                Phase::Wave => play(&mut commands, &s.horn, 0.7),
+                Phase::Wave => play(&mut commands, &s.drums, 0.7),
                 Phase::Breather if run.wave > 0 => play(&mut commands, &s.cleared, 0.6),
                 _ => {}
             }

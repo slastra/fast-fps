@@ -217,10 +217,10 @@ SOUNDS = {
         2.4,
         False,
     ),
-    "horn": (
-        "A distant war horn blowing one long, low, ominous note across an open field, "
-        "with a faint echo. About two and a half seconds.",
-        2.8,
+    "drums": (
+        "Huge war drums pounding a slow, heavy rhythm that speeds up and swells, "
+        "echoing off castle walls, then a final booming hit. About three seconds.",
+        3.5,
         False,
     ),
     "cleared": (

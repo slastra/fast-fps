@@ -136,7 +136,7 @@ All made with `scripts/sounds.py` like the rest of the game's sounds. Zombies gr
 then (a crawler drags itself instead), and a leaper screeches as it crouches to leap: that's
 the warning to listen for. A zombie that spots someone groans loudly. A bloater bursting,
 fire catching, ice forming and shock arcing are heard where they happen, from that side,
-fading with distance. Everyone hears stone giving way where a crack opens, a war horn when a
+fading with distance. Everyone hears stone giving way where a crack opens, war drums when a
 wave starts and a gong when it's cleared. You hear a blow land on you from the side it came
 from, your heartbeat when you go down, chimes when someone is healed, a card being taken,
 and an ammo box picked up.

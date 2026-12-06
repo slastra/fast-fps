@@ -37,7 +37,7 @@ src/
     cracks.rs      The cracks (opened breaches in the wall), the keep's doors.
     looks.rs       Each kind of zombie: its eight bodies, dot eyes, gait.
     forms.rs       The bloater's body, modeled part by part.
-    sounds.rs      Groans, the leaper's screech, the horn and gong, breaking stone, and more.
+    sounds.rs      Groans, the leaper's screech, the drums and gong, breaking stone, and more.
     protocol.rs    Survival's wire types.
     hud.rs         The tracker, the wave banner, teammates, being down, the revive prompt,
                    the end of a run. All in the HUD's flat style, like the cards.
