@@ -9,6 +9,15 @@
 //! @fastfps status players=2 mode=duel
 //! ```
 //!
+//! The game's log (`server/log.rs`) goes to stdout too, a line each, and
+//! every [`STATUS_SECS`] while anyone is playing a line on how they are
+//! connected and how fast the server is keeping up:
+//!
+//! ```text
+//! log 12:04 wave 3: 7 zombies (walker 5, crawler 2), 2 cracks, 3 players up
+//! log 12:30 status shaun#0 41ms 0.0% 100hp, player#1 88ms 1.5% 40hp; tick 2.1ms avg 9.8 max
+//! ```
+//!
 //! With nobody in the game for [`Dedicated::idle_secs`] it exits, so an
 //! abandoned game cleans itself up.
 //!
@@ -36,15 +45,22 @@ use std::{
     sync::{Mutex, mpsc},
 };
 
-use bevy::prelude::*;
+use bevy::{platform::time::Instant, prelude::*};
 use bevy_replicon::prelude::*;
 
 use crate::{
     config::{DEFAULT_PORT, IDLE_SECS, MAX_CLIENTS, PROTOCOL_ID},
     console::{Console, Print},
-    net::{Duel, HostOptions, Player, protocol_text, start_server},
-    server::PlayerClient,
+    net::{Duel, Health, HostOptions, Player, PlayerName, protocol_text, start_server},
+    server::{
+        PlayerClient,
+        log::{GameLog, who},
+        players::Joined,
+    },
 };
+
+/// How often the log says how everyone is connected.
+pub const STATUS_SECS: f32 = 30.0;
 
 /// Present only in a dedicated server, inserted before any plugin is added
 /// so plugins can check for it while they build.
@@ -149,7 +165,96 @@ pub(super) fn plugin(app: &mut App) {
     app.insert_resource(Stdin(Mutex::new(lines)))
         .add_systems(Startup, host)
         .add_systems(PreUpdate, read_stdin)
-        .add_systems(Update, (report, idle_exit));
+        .add_systems(Update, (report, idle_exit))
+        .init_resource::<FrameStart>()
+        .add_systems(First, |mut start: ResMut<FrameStart>| {
+            start.0 = Instant::now()
+        })
+        .add_systems(Last, (status, write_log).chain());
+}
+
+/// When this frame's work began, to time it for the status line.
+#[derive(Resource)]
+struct FrameStart(Instant);
+
+impl Default for FrameStart {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+
+/// The game's clock for the log: minutes and seconds since the server
+/// started.
+fn clock(secs: f32) -> String {
+    let s = secs as u32;
+    format!("{:02}:{:02}", s / 60, s % 60)
+}
+
+/// The game's log, a line each on stdout.
+fn write_log(time: Res<Time<Real>>, mut lines: MessageReader<GameLog>) {
+    if lines.is_empty() {
+        return;
+    }
+    let at = clock(time.elapsed_secs());
+    let mut out = std::io::stdout().lock();
+    for line in lines.read() {
+        let _ = writeln!(out, "log {at} {}", line.0);
+    }
+    let _ = out.flush();
+}
+
+/// Every [`STATUS_SECS`] while anyone is playing: each player's ping,
+/// packet loss and health, and how long the server took over each frame
+/// (its work, not the wait for the next tick).
+fn status(
+    time: Res<Time<Real>>,
+    start: Res<FrameStart>,
+    players: Query<(
+        &Player,
+        &PlayerClient,
+        Option<&PlayerName>,
+        Option<&Joined>,
+        Option<&Health>,
+    )>,
+    stats: Query<&ConnectedClientStats>,
+    mut frames: Local<(f32, f32, u32, f32)>,
+    mut log: MessageWriter<GameLog>,
+) {
+    // Time since the last line, the longest frame's work, frames, their
+    // total.
+    let work = start.0.elapsed().as_secs_f32();
+    let (since, worst, count, total) = &mut *frames;
+    *since += time.delta_secs();
+    *worst = worst.max(work);
+    *count += 1;
+    *total += work;
+    if *since < STATUS_SECS {
+        return;
+    }
+    let mut here: Vec<_> = players.iter().filter(|p| !p.0.is_bot()).collect();
+    if !here.is_empty() {
+        here.sort_by_key(|p| p.3.map_or(u64::MAX, |j| j.0));
+        let each: Vec<String> = here
+            .iter()
+            .map(|(_, client, name, joined, health)| {
+                let s = client.0.entity().and_then(|e| stats.get(e).ok());
+                format!(
+                    "{} {:.0}ms {:.1}% {:.0}hp",
+                    who(*name, *joined),
+                    s.map_or(0.0, |s| s.0.rtt * 1000.0),
+                    s.map_or(0.0, |s| s.0.packet_loss * 100.0),
+                    health.map_or(0.0, |h| h.0),
+                )
+            })
+            .collect();
+        log.write(GameLog(format!(
+            "status {}; tick {:.1}ms avg {:.1} max",
+            each.join(", "),
+            *total / *count as f32 * 1000.0,
+            *worst * 1000.0,
+        )));
+    }
+    *frames = (0.0, 0.0, 0, 0.0);
 }
 
 #[derive(Resource)]

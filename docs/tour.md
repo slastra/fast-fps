@@ -22,7 +22,7 @@ Every source file starts with a comment saying what it is for. This page is the 
 src/
   main.rs        Assembles the app from the plugins below: the game, or with
                  --dedicated, a headless server. Nothing else.
-  dedicated.rs   The headless server: options, stdin console, status lines.
+  dedicated.rs   The headless server: options, stdin console, status lines, the game's log.
   platform.rs    What differs in the browser version: settings, launch lines,
                  reading scripts, mouse capture.
   config.rs      The game's name and the numbers you are most likely to tune.
@@ -71,8 +71,9 @@ src/
     rules.rs       Game modes: `mode`, the `Rules`, `Died`, and the other hooks a mode uses.
     duel.rs        The duel game mode (`mode duel`): rounds, marks, who's in and out.
     survival/      Survival's rules: waves, zombies and their kinds, going down, drops, the
-                   draft, ammo effects.
+                   draft, ammo effects, limbs, and its lines in the game's log.
     admin.rs       Who runs a dedicated server's game, and their commands from afar.
+    log.rs         The game's log: lines a dedicated server prints for after a session.
 
   player/        The character you control.
     mod.rs         Spawning it, reporting its position, respawning.

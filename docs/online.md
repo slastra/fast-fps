@@ -111,6 +111,30 @@ firewall.
 - Both UDP ranges are open in the server's ufw (`ufw route allow`, since Docker publishes them). The DNS record is not proxied by Cloudflare,
   since the game ports must reach the host directly.
 
+### The game log
+
+Each game the lobby starts prints a log, which the lobby passes on with the game's number
+(`[game 1] ...`), so it ends up in the container's log. Besides joins, leaves and the kill
+feed, the rules write a line for what's worth knowing after a session (`server/log.rs`), and
+every 30 seconds a status line says how each player is connected and how long the server
+takes over a frame:
+
+```text
+[game 1] log 00:05 wave 1: 3 zombies (walker 3), 1 crack, 1 player up
+[game 1] log 00:11 wave 1 cleared after 0:05: kills shaun#0 3 (3 head); limbs 0; downs 0, revives 0, bled out 0
+[game 1] log 00:17 shaun#0 takes Bandolier
+[game 1] log 00:30 status shaun#0 25ms 0.0% 100hp; tick 3.9ms avg 15.4 max
+[game 1] log 00:40 shaun#0 down to a walker in wave 2
+[game 1] log 00:40 run over at wave 2 after 0:39
+```
+
+Times count from the game's start. Players are named with the order they joined in
+(`shaun#0`), since several may still be called "player". For fps.lastra.us:
+
+```sh
+ssh root@179.236.94.150 'docker service logs --since 2h -t --raw fast-fps-server-oo1d7e' | grep 'game'
+```
+
 ### Limits
 
 - One new game per address every 10 seconds, at most one per game port, 16 players a game.

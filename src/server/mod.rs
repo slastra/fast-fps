@@ -18,6 +18,7 @@ pub mod combat;
 mod duel;
 mod dummies;
 mod grenades;
+pub mod log;
 pub mod players;
 pub mod rules;
 mod survival;
@@ -42,6 +43,7 @@ use crate::server::{
 
 pub(super) fn plugin(app: &mut App) {
     let authority = in_state(ClientState::Disconnected);
+    log::plugin(app);
     app.add_message::<BotShot>()
         .add_message::<HitLanded>()
         .add_message::<Boom>()

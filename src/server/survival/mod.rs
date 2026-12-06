@@ -12,6 +12,7 @@
 //! - [`draft`]: offering and taking cards.
 //! - [`loadout`]: what a player's cards give them: weapons, rounds, mods.
 //! - [`commands`]: console commands for trying things out and for tests.
+//! - [`log`]: survival's part of the game's log.
 //!
 //! Every system here runs only while the [`Survival`] entity exists. What a
 //! player has follows from their `Upgrades` (`survival/cards.rs`), turned into
@@ -25,6 +26,7 @@ mod effects;
 mod kinds;
 mod limbs;
 mod loadout;
+mod log;
 mod status;
 mod waves;
 mod zombies;
@@ -97,6 +99,13 @@ pub(super) fn plugin(app: &mut App) {
                 .run_if(authority)
                 .run_if(any_with_component::<Survival>),
         );
+    app.add_systems(
+        Update,
+        log::watch
+            .after(commands::test_commands)
+            .run_if(in_state(ClientState::Disconnected))
+            .run_if(any_with_component::<Survival>),
+    );
     commands::plugin(app);
     downed::plugin(app);
     draft::plugin(app);
