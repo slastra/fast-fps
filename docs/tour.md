@@ -12,7 +12,8 @@ Every source file starts with a comment saying what it is for. This page is the 
   it is. That trusts clients, which is fine among friends on a LAN.
 - **Looks are generated.** The map, the sky, the guns and their icons and the bodies are all
   built from code at startup. The sounds are recordings made with an AI model
-  (`scripts/sounds.py`), embedded in the binary from `assets/sounds/`, as is the HUD font.
+  (`scripts/sounds.py`), embedded in the binary from `assets/sounds/`, as are the HUD font
+  and the cards' icons (from game-icons.net, `scripts/card-icons.sh`).
   Nothing is loaded from files at run time, which is also what lets the game run in a
   browser.
 
@@ -41,7 +42,7 @@ src/
     hud.rs         The tracker, the wave banner, teammates, being down, the revive prompt,
                    the end of a run. All in the HUD's flat style, like the cards.
     draft_ui.rs    The cards: flat panels, rarity in the bottom edge.
-    art.rs         Card pictures drawn in code: ammo rounds, an ammo box, a medkit.
+    art.rs         The cards' icons (game-icons.net, listed in art/icons.txt), built in.
     scene.rs       Broken breaches, pickups, burning and frozen zombies, arcs, bursts, gas.
     mod.rs         Card keys, revive key, movement limits while down, probe values.
   lowpoly.rs     The shape kit: beveled blocks, crates, barrels, rocks, pines, grass, lofts.
@@ -135,7 +136,7 @@ scripts/
   web-harness.sh Run console scripts in the browser version, in Chrome.
 tests/harness/   The scripted scenarios, and suite.txt listing what check.sh runs.
 cfg/             Console scripts for players (cfg/bots.cfg).
-assets/          The HUD font and its license.
+assets/          The HUD font and its license, sounds, the cards' icons.
 ```
 
 ## What happens when you shoot someone

@@ -1,0 +1,26 @@
+The cards' icons are from game-icons.net (https://game-icons.net), licensed under
+Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/).
+Rendered white from the originals; otherwise unchanged.
+
+juggernaut.png: "heart-plus" by zeromancer
+quick-hands.png: "reload-gun-barrel" by delapouite
+deadeye.png: "headshot" by lorc
+second-wind.png: "lungs" by delapouite
+scavenger.png: "backpack" by delapouite
+medic.png: "hospital-cross" by lorc
+rally.png: "rally-the-troops" by lorc
+barricade.png: "barricade" by delapouite
+butcher.png: "meat-cleaver" by lorc
+cluster.png: "cluster-bomb" by lorc
+last-stand.png: "kneeling" by delapouite
+bandolier.png: "bullets" by lorc
+fleet-foot.png: "wingfoot" by lorc
+incendiary.png: "small-fire" by lorc
+frost.png: "snowflake-1" by lorc
+shock.png: "power-lightning" by lorc
+piercing.png: "supersonic-bullet" by lorc
+explosive-tip.png: "bright-explosion" by lorc
+leech.png: "heart-drop" by lorc
+twin-belt.png: "heavy-bullets" by delapouite
+supplies.png: "ammo-box" by sbed
+patch-up.png: "first-aid-kit" by delapouite

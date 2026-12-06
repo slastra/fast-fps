@@ -95,6 +95,13 @@ impl Perk {
     fn bit(self) -> u32 {
         1 << self as u32
     }
+
+    /// Perks that only help with teammates: Medic and Rally heal and lift
+    /// others, and Last Stand only matters while someone can come for you
+    /// (solo, going down ends the run).
+    pub fn co_op(self) -> bool {
+        matches!(self, Perk::Medic | Perk::Rally | Perk::LastStand)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,37 +180,37 @@ pub const CARDS: &[Card] = &[
     // Level II: magazine and reload.
     card(
         "Glock II",
-        "Bigger magazine, faster reload",
+        "Magazine half again, reload 25% faster",
         Rare,
         Level(W::Glock, 2),
     ),
     card(
         "MP5 II",
-        "Bigger magazine, faster reload",
+        "Magazine half again, reload 25% faster",
         Rare,
         Level(W::Mp5, 2),
     ),
     card(
         "Shotgun II",
-        "Bigger magazine, faster reload",
+        "Magazine half again, reload 25% faster",
         Rare,
         Level(W::Shotgun, 2),
     ),
     card(
         "AK II",
-        "Bigger magazine, faster reload",
+        "Magazine half again, reload 25% faster",
         Rare,
         Level(W::Ak, 2),
     ),
     card(
         "Sniper II",
-        "Bigger magazine, faster reload",
+        "Magazine half again, reload 25% faster",
         Rare,
         Level(W::Sniper, 2),
     ),
     card(
         "Flintlock II",
-        "Faster reload",
+        "Reload 25% faster",
         Rare,
         Level(W::Flintlock, 2),
     ),
@@ -247,101 +254,116 @@ pub const CARDS: &[Card] = &[
     // Ammo.
     card(
         "Incendiary",
-        "Shots set zombies burning",
+        "Hits set zombies burning: 8 a second for 3s",
         Rare,
         Load(Ammo::Incendiary),
     ),
     card(
         "Frost",
-        "Shots slow; enough freeze solid",
+        "Hits slow zombies 40%; 4 in a row freeze one for 2s",
         Rare,
         Load(Ammo::Frost),
     ),
     card(
         "Shock",
-        "Shots arc to 2 more zombies",
+        "Hits arc to 2 more zombies within 5m",
         Rare,
         Load(Ammo::Shock),
     ),
     card(
         "Piercing",
-        "Shots pass through a zombie",
+        "Shots go through a zombie into the next",
         Rare,
         Load(Ammo::Piercing),
     ),
     card(
         "Explosive Tip",
-        "Shots burst where they hit",
+        "Hits burst for half their damage, 2m around",
         Rare,
         Load(Ammo::Explosive),
     ),
     card(
         "Leech",
-        "Hits heal you a little, headshots more",
+        "Hits heal you 6% of their damage, headshots 12%",
         Rare,
         Load(Ammo::Leech),
     ),
     card(
         "Twin Belt",
-        "A second ammo slot: combos",
+        "A second ammo slot: two types make a combo",
         Legendary,
         TwinBelt,
     ),
     // Perks.
-    card("Juggernaut", "+50 health", Common, Perk(Perk::Juggernaut)),
+    card(
+        "Juggernaut",
+        "+50 max health",
+        Common,
+        Perk(Perk::Juggernaut),
+    ),
     card(
         "Quick Hands",
-        "Reload and swap 40% faster",
+        "Reload and swap weapons 40% faster",
         Rare,
         Perk(Perk::QuickHands),
     ),
-    card("Deadeye", "Headshots +50%", Rare, Perk(Perk::Deadeye)),
+    card(
+        "Deadeye",
+        "Headshots do 50% more",
+        Rare,
+        Perk(Perk::Deadeye),
+    ),
     card(
         "Second Wind",
-        "Get back up by yourself, once",
+        "Once a run, get up by yourself after 3s",
         Legendary,
         Perk(Perk::SecondWind),
     ),
     card(
         "Scavenger",
-        "Kills drop more ammo, and health",
+        "Ammo drops twice as often, and medkits drop",
         Rare,
         Perk(Perk::Scavenger),
     ),
-    card("Medic", "Heal teammates near you", Rare, Perk(Perk::Medic)),
+    card(
+        "Medic",
+        "Teammates within 8m heal 3 health a second",
+        Rare,
+        Perk(Perk::Medic),
+    ),
     card(
         "Rally",
-        "Revive twice as fast, with more health",
+        "Revive twice as fast; they get up with 70 health",
         Rare,
         Perk(Perk::Rally),
     ),
     card(
         "Barricade",
-        "Fewer zombies through the nearest crack",
+        "A third fewer zombies through the crack nearest you",
         Rare,
         Perk(Perk::Barricade),
     ),
     card(
         "Butcher",
-        "Knife +50%; knife kills heal",
+        "Knife +50%; knife kills heal you 15",
         Rare,
         Perk(Perk::Butcher),
     ),
     card(
         "Cluster",
-        "Grenades burst into bomblets",
+        "Grenades burst into 3 bomblets",
         Rare,
         Perk(Perk::Cluster),
     ),
     card(
         "Last Stand",
-        "Keep shooting while down",
+        "Keep shooting while you're down",
         Legendary,
         Perk(Perk::LastStand),
     ),
     card(
         "Bandolier",
-        "Ammo drops give half again",
+        "Ammo boxes give half again",
         Common,
         Perk(Perk::Bandolier),
     ),
@@ -457,17 +479,69 @@ pub fn rarity_weights(wave: u16) -> [(Rarity, u32); 3] {
     ]
 }
 
+/// What a card is, for keeping an offer varied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Gun,
+    Upgrade,
+    Ammo,
+    Perk,
+    Refill,
+}
+
+impl Card {
+    pub fn kind(&self) -> Kind {
+        match self.effect {
+            Unlock(_) => Kind::Gun,
+            Level(..) => Kind::Upgrade,
+            Load(_) | TwinBelt => Kind::Ammo,
+            Perk(_) => Kind::Perk,
+            Supplies | Patch => Kind::Refill,
+        }
+    }
+}
+
+/// What an offer takes into account besides a player's cards.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Situation {
+    /// Real players in the run; co-op perks need two.
+    pub players: usize,
+    /// Below half health: Patch Up may be offered.
+    pub hurt: bool,
+    /// Without a spare magazine for some gun they own: Supplies may be
+    /// offered.
+    pub short: bool,
+}
+
 /// Three different cards for a player with `build` after `wave`, drawn by
-/// rarity, from those they may take. Refills fill any gap (so very late in
-/// a run there may be only the two refills).
-pub fn offer(build: &Build, wave: u16, rng: &mut impl Rng) -> Vec<u8> {
+/// rarity from those they may take now, no two of a kind (two guns, two
+/// upgrades...) while there's a choice. Once they've added two guns, more
+/// guns come up half as often. Refills join in when they're needed, and
+/// fill any gap (so very late in a run there may be only the two refills).
+pub fn offer(build: &Build, wave: u16, situation: Situation, rng: &mut impl Rng) -> Vec<u8> {
     let mut pool: Vec<u8> = (0..CARDS.len() as u8)
-        .filter(|&id| build.eligible(&CARDS[id as usize]))
+        .filter(|&id| {
+            let card = &CARDS[id as usize];
+            match card.effect {
+                Perk(p) if p.co_op() && situation.players < 2 => false,
+                _ => build.eligible(card),
+            }
+        })
         .collect();
+    for (need, name) in [(situation.hurt, "Patch Up"), (situation.short, "Supplies")] {
+        if need {
+            pool.push(id_of(name));
+        }
+    }
     let weights = rarity_weights(wave);
-    let mut picked = Vec::new();
+    let weight = |id: u8| match CARDS[id as usize].kind() {
+        Kind::Gun if build.unlocked.len() >= 2 => 1,
+        _ => 2,
+    };
+    let mut picked: Vec<u8> = Vec::new();
     while picked.len() < 3 && !pool.is_empty() {
-        // A rarity first, then a card of it (falling back to any card).
+        // A rarity first, then a card of it, of a kind not yet offered
+        // (falling back to any kind, then any card).
         let mut roll = rng.random_range(0..100u32);
         let mut rarity = Common;
         for (r, w) in weights {
@@ -477,22 +551,53 @@ pub fn offer(build: &Build, wave: u16, rng: &mut impl Rng) -> Vec<u8> {
             }
             roll -= w;
         }
-        let of_rarity: Vec<usize> = (0..pool.len())
-            .filter(|&i| CARDS[pool[i] as usize].rarity == rarity)
-            .collect();
-        let i = if of_rarity.is_empty() {
-            rng.random_range(0..pool.len())
-        } else {
-            of_rarity[rng.random_range(0..of_rarity.len())]
+        let fresh = |i: &usize| {
+            let kind = CARDS[pool[*i] as usize].kind();
+            !picked.iter().any(|&p| CARDS[p as usize].kind() == kind)
         };
-        picked.push(pool.swap_remove(i));
+        let of_rarity = |i: &usize| CARDS[pool[*i] as usize].rarity == rarity;
+        let all: Vec<usize> = (0..pool.len()).collect();
+        let tiers: [Vec<usize>; 4] = [
+            all.iter()
+                .copied()
+                .filter(|i| of_rarity(i) && fresh(i))
+                .collect(),
+            all.iter().copied().filter(fresh).collect(),
+            all.iter().copied().filter(of_rarity).collect(),
+            all,
+        ];
+        let Some(choices) = tiers.into_iter().find(|t| !t.is_empty()) else {
+            break;
+        };
+        let total: u32 = choices.iter().map(|&i| weight(pool[i])).sum();
+        let mut at = rng.random_range(0..total);
+        let mut pick = choices[0];
+        for &i in &choices {
+            let w = weight(pool[i]);
+            if at < w {
+                pick = i;
+                break;
+            }
+            at -= w;
+        }
+        picked.push(pool.swap_remove(pick));
     }
-    for refill in ["Supplies", "Patch Up"] {
-        if picked.len() < 3 {
-            picked.push(id_of(refill));
+    for name in ["Supplies", "Patch Up"] {
+        let id = id_of(name);
+        if picked.len() < 3 && !picked.contains(&id) {
+            picked.push(id);
         }
     }
     picked
+}
+
+/// The card taken for a player who didn't choose in time: the rarest on
+/// offer (the first of those, if several).
+pub fn default_pick(offer: &[u8]) -> Option<u8> {
+    offer
+        .iter()
+        .copied()
+        .max_by_key(|&id| (CARDS[id as usize].rarity, std::cmp::Reverse(id)))
 }
 
 /// A card's id by name (for tests, scripts and refills).
@@ -563,7 +668,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(7);
         for wave in 1..30 {
             let build = Build::from_cards(&[id_of("AK"), id_of("Incendiary")]);
-            let cards = offer(&build, wave, &mut rng);
+            let cards = offer(&build, wave, Situation::default(), &mut rng);
             assert_eq!(cards.len(), 3);
             let mut unique = cards.clone();
             unique.sort();
@@ -588,7 +693,7 @@ mod tests {
             .chain((0..CARDS.len() as u8).filter(|&id| id != belt))
             .collect();
         let build = Build::from_cards(&everything);
-        let cards = offer(&build, 20, &mut StdRng::seed_from_u64(1));
+        let cards = offer(&build, 20, team(), &mut StdRng::seed_from_u64(1));
         assert_eq!(cards, vec![id_of("Supplies"), id_of("Patch Up")]);
         // One thing left: it, then the refills.
         let almost: Vec<u8> = everything
@@ -599,10 +704,76 @@ mod tests {
         let cards = offer(
             &Build::from_cards(&almost),
             20,
+            team(),
             &mut StdRng::seed_from_u64(1),
         );
         assert_eq!(cards.len(), 3);
         assert_eq!(cards[0], id_of("Deadeye"));
+    }
+
+    /// A co-op run: every perk may be offered.
+    fn team() -> Situation {
+        Situation {
+            players: 2,
+            ..default()
+        }
+    }
+
+    fn default() -> Situation {
+        Situation::default()
+    }
+
+    #[test]
+    fn co_op_perks_wait_for_a_teammate() {
+        let build = Build::from_cards(&[]);
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut seen = Vec::new();
+        for wave in 1..200 {
+            seen.extend(offer(&build, wave % 30, default(), &mut rng));
+        }
+        for perk in ["Medic", "Rally", "Last Stand"] {
+            assert!(!seen.contains(&id_of(perk)), "{perk} offered solo");
+        }
+        let mut seen = Vec::new();
+        for wave in 1..200 {
+            seen.extend(offer(&build, wave % 30, team(), &mut rng));
+        }
+        assert!(seen.contains(&id_of("Medic")));
+    }
+
+    #[test]
+    fn an_offer_mixes_kinds() {
+        let build = Build::from_cards(&[]);
+        let mut rng = StdRng::seed_from_u64(9);
+        for wave in 1..60 {
+            let cards = offer(&build, wave % 20, team(), &mut rng);
+            let kinds: Vec<Kind> = cards.iter().map(|&id| CARDS[id as usize].kind()).collect();
+            for (i, k) in kinds.iter().enumerate() {
+                assert!(!kinds[i + 1..].contains(k), "wave {wave}: {kinds:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn refills_come_when_needed() {
+        let build = Build::from_cards(&[]);
+        let mut rng = StdRng::seed_from_u64(5);
+        let patch = id_of("Patch Up");
+        let hurt = Situation {
+            hurt: true,
+            ..default()
+        };
+        let offered = (0..50).filter(|_| offer(&build, 3, hurt, &mut rng).contains(&patch));
+        assert!(offered.count() > 5);
+        let fine = (0..50).filter(|_| offer(&build, 3, default(), &mut rng).contains(&patch));
+        assert_eq!(fine.count(), 0);
+    }
+
+    #[test]
+    fn the_rarest_card_is_kept_for_whoever_didnt_choose() {
+        let cards = [id_of("MP5"), id_of("Hair Trigger"), id_of("Frost")];
+        assert_eq!(default_pick(&cards), Some(id_of("Hair Trigger")));
+        assert_eq!(default_pick(&[]), None);
     }
 
     #[test]

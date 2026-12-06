@@ -1,17 +1,18 @@
 //! The draft: at each breather every player is offered three cards and
 //! takes one (`PickCard`, keys 1-3); whoever hasn't chosen when the wave
-//! starts gets one at random. The breather also tops up ammo.
+//! starts gets the rarest of them. The breather also tops up ammo. What's
+//! offered depends on how the player is doing ([`Situation`]): hurt, short
+//! of ammo, alone or with teammates.
 
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
-use rand::Rng;
 
 use super::{Vigor, resupply};
 use crate::{
-    net::{Health, Kit, WeaponMods},
+    net::{Health, Kit, Player, WeaponMods},
     server::players::{PlayerClient, find_player},
     survival::{
-        cards::{Build, CARDS, Effect, offer},
+        cards::{Build, CARDS, Effect, LEVELED, Situation, default_pick, offer},
         protocol::{Offer, PickCard, Upgrades},
     },
 };
@@ -42,24 +43,40 @@ pub fn offers(
         &WeaponMods,
         &Vigor,
     )>,
+    people: Query<&Player, With<PlayerClient>>,
 ) {
     let mut rng = rand::rng();
+    let team = people.iter().filter(|p| !p.is_bot()).count();
     for Breather(wave) in breathers.read() {
-        for (build, _, mut offered, mut kit, _, mods, _) in &mut players {
-            offered.0 = offer(build, *wave, &mut rng);
+        for (build, _, mut offered, mut kit, health, mods, vigor) in &mut players {
             resupply(&mut kit, mods, 1.0);
+            let situation = Situation {
+                players: team,
+                hurt: health.0 < vigor.0 * 0.5,
+                short: short(&kit, mods),
+            };
+            offered.0 = offer(build, *wave, situation, &mut rng);
         }
     }
     if waves.read().count() > 0 {
         for (_, mut upgrades, mut offered, mut kit, mut health, mods, vigor) in &mut players {
-            if offered.0.is_empty() {
+            let Some(id) = default_pick(&offered.0) else {
                 continue;
-            }
-            let id = offered.0[rng.random_range(0..offered.0.len())];
+            };
             offered.0.clear();
             take(id, &mut upgrades, &mut kit, &mut health, mods, vigor);
         }
     }
+}
+
+/// Without a spare magazine, beyond the one in it, for some gun they own.
+fn short(kit: &Kit, mods: &WeaponMods) -> bool {
+    LEVELED.iter().any(|&w| {
+        let left = kit.ammo[w.index()];
+        kit.owns(w)
+            && left != Kit::UNLIMITED
+            && u32::from(left) < 2 * WeaponMods::mag_of(Some(mods), w)
+    })
 }
 
 /// A player chose a card.

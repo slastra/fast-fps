@@ -68,11 +68,15 @@ seconds later a new run starts from nothing.
 ## The cards
 
 At each breather you're offered three cards; press **1**, **2** or **3** (or `pick 1`). Each
-is framed in its rarity's metal (stone, steel, or shimmering gold) and shows what it gives:
-the gun's own icon, a round of the ammo, or a perk's emblem. Its foot shows how far a gun's
-levels go, or which combo an ammo would make with what you have. If you
-haven't chosen when the wave starts, one is picked for you. Cards are only offered when they
-make sense: a level for a gun you own, the next level up, ammo while you have a free slot.
+has its rarity's color in its bottom edge (gray, blue, gold) and shows what it gives: the
+gun's own portrait, or an icon (from game-icons.net, in the ammo's color for ammo). Its foot
+shows how far a gun's levels go, or which combo an ammo would make with what you have. If
+you haven't chosen when the wave starts, you get the rarest card on offer.
+
+Cards are only offered when they make sense: a level for a gun you own, the next level up,
+ammo while you have a free slot. Medic, Rally and Last Stand wait until there's a teammate.
+The three cards are of three different kinds (a gun, an upgrade, an ammo, a perk, a refill)
+while there's a choice, and once you've added two guns more guns come up half as often.
 
 | | Rarity | |
 |---|---|---|
@@ -83,7 +87,7 @@ make sense: a level for a gun you own, the next level up, ammo while you have a 
 | **Ammo** | Rare | One slot (two with Twin Belt): Incendiary (they burn), Frost (they slow, and freeze solid after four hits), Shock (a hit arcs to 2 more), Piercing (through one zombie), Explosive Tip (a burst where it hits), Leech (hits heal you, headshots more) |
 | **Twin Belt** | Legendary | A second ammo slot |
 | **Perks** | Common to legendary | Juggernaut (+50 health), Quick Hands (reload and swap 40% faster), Deadeye (headshots +50%), Second Wind (get up by yourself, once a run), Scavenger (more ammo drops, and medkits), Medic (teammates near you heal), Rally (revive twice as fast, with more health), Barricade (fewer zombies through the crack nearest you), Butcher (knife +50%, knife kills heal), Cluster (grenades burst into bomblets), Last Stand (shoot while down), Bandolier (ammo boxes give half again), Fleet Foot (run 15% faster) |
-| **Refills** | | Supplies (two spare magazines for every gun) and Patch Up (full health), offered when little else is left |
+| **Refills** | | Supplies (two spare magazines for every gun), offered when you're down to your last magazine of some gun, and Patch Up (full health), offered below half health. Both also fill in when little else is left |
 
 Legendaries appear from wave 6 and get likelier each wave after.
 

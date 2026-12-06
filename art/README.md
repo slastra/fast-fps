@@ -23,3 +23,12 @@ Then tune it in the game: `gait <kind> lean 0.5 squat 0.2` and `fit <kind> front
 walk 0` after each, a row of them in one script, and look at the best with `inspect` before
 keeping it. A high score from a broken pose is easy to find (legs folded into the body
 cover a crouched outline well), and a body must stay inside its hitbox (`fit_height`).
+
+## Card icons
+
+The cards' icons are from [game-icons.net](https://game-icons.net), under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). `icons.txt` says which icon each
+card uses and who made it: Lorc, Delapouite, Skoll, Sbed, Zeromancer and others there.
+`scripts/card-icons.sh` renders them white into `assets/icons/`, where the game picks them
+up at build time (`src/survival/art.rs`). To change one, edit `icons.txt`, run the script,
+and look at `tests/harness/card_icons.cfg`'s screenshots.

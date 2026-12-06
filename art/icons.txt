@@ -1,0 +1,26 @@
+# The cards' icons: card name | icon from game-icons.net (author/name).
+# scripts/card-icons.sh renders each to assets/icons/<card>.png. The icons
+# are by the authors named, under CC BY 3.0 (https://game-icons.net,
+# https://creativecommons.org/licenses/by/3.0/); credit them when shipping.
+Juggernaut|zeromancer/heart-plus
+Quick Hands|delapouite/reload-gun-barrel
+Deadeye|lorc/headshot
+Second Wind|delapouite/lungs
+Scavenger|delapouite/backpack
+Medic|lorc/hospital-cross
+Rally|lorc/rally-the-troops
+Barricade|delapouite/barricade
+Butcher|lorc/meat-cleaver
+Cluster|lorc/cluster-bomb
+Last Stand|delapouite/kneeling
+Bandolier|lorc/bullets
+Fleet Foot|lorc/wingfoot
+Incendiary|lorc/small-fire
+Frost|lorc/snowflake-1
+Shock|lorc/power-lightning
+Piercing|lorc/supersonic-bullet
+Explosive Tip|lorc/bright-explosion
+Leech|lorc/heart-drop
+Twin Belt|delapouite/heavy-bullets
+Supplies|sbed/ammo-box
+Patch Up|delapouite/first-aid-kit

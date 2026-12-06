@@ -2,7 +2,7 @@
 //! the rest of survival's overlays (`hud.rs`): flat dark panels with square
 //! corners, their rarity in the bottom edge (gray, blue, or gold that
 //! pulses). Each has its key, what kind of card it is, a picture (the gun's
-//! portrait in color, an ammo round, an emblem), its name, what it does,
+//! portrait in color, or an icon: `art.rs`), its name, what it does,
 //! and at the foot how far a gun's levels go or which combo an ammo would
 //! make. Keys 1-3 take one; the taken card lifts for a moment before they go.
 
@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::{
     Me,
-    art::CardArt,
+    art::{CardArt, tint},
     cards::{Ammo, Build, CARDS, Card, Combo, Effect, Rarity},
     protocol::Phase,
 };
@@ -55,9 +55,8 @@ const EDGE: f32 = 3.0;
 
 enum Art {
     Gun(WeaponKind),
-    Image(Handle<Image>),
-    /// A round emblem with these letters.
-    Emblem(String),
+    /// An icon, in this color.
+    Icon(Handle<Image>, Color),
 }
 
 enum Foot {
@@ -89,6 +88,7 @@ fn roman(n: u8) -> &'static str {
 }
 
 fn face(card: &Card, build: &Build, art: &CardArt) -> Face {
+    let icon = |color| Art::Icon(art.icon(card).unwrap_or_default(), color);
     match card.effect {
         Effect::Unlock(w) => Face {
             tag: "WEAPON".into(),
@@ -106,7 +106,7 @@ fn face(card: &Card, build: &Build, art: &CardArt) -> Face {
         },
         Effect::Load(a) => Face {
             tag: "AMMO".into(),
-            art: Art::Image(art.ammo(a)),
+            art: icon(tint(a)),
             foot: match build.ammo.as_slice() {
                 // A second slot with one ammo in it: what this would make.
                 [have] if build.slots == 2 => match Combo::of(*have, a) {
@@ -120,7 +120,7 @@ fn face(card: &Card, build: &Build, art: &CardArt) -> Face {
         },
         Effect::TwinBelt => Face {
             tag: "AMMO SLOT".into(),
-            art: Art::Image(art.twin.clone()),
+            art: icon(TEXT),
             foot: match build.ammo.as_slice() {
                 [have] => Foot::Combo(format!("Pair your {} for a combo", ammo_name(*have))),
                 _ => Foot::None,
@@ -128,23 +128,17 @@ fn face(card: &Card, build: &Build, art: &CardArt) -> Face {
         },
         Effect::Perk(_) => Face {
             tag: "PERK".into(),
-            art: Art::Emblem(
-                card.name
-                    .split([' ', '-'])
-                    .filter_map(|w| w.chars().next())
-                    .take(2)
-                    .collect(),
-            ),
+            art: icon(TEXT),
             foot: Foot::None,
         },
         Effect::Supplies => Face {
             tag: "REFILL".into(),
-            art: Art::Image(art.supplies.clone()),
+            art: icon(TEXT),
             foot: Foot::None,
         },
         Effect::Patch => Face {
             tag: "REFILL".into(),
-            art: Art::Image(art.patch.clone()),
+            art: icon(TEXT),
             foot: Foot::None,
         },
     }
@@ -166,10 +160,6 @@ struct Tag(usize);
 struct Gun(usize);
 #[derive(Component)]
 struct Picture(usize);
-#[derive(Component)]
-struct Emblem(usize);
-#[derive(Component)]
-struct Letters(usize);
 #[derive(Component)]
 struct CardName(usize);
 #[derive(Component)]
@@ -313,33 +303,13 @@ fn card(row: &mut ChildSpawnerCommands, hud: &HudFont, i: usize) {
             art.spawn((
                 Picture(i),
                 Node {
-                    width: px(72),
-                    height: px(72),
-                    margin: UiRect::top(px(12)),
+                    width: px(60),
+                    height: px(60),
+                    margin: UiRect::top(px(16)),
                     display: Display::None,
                     ..default()
                 },
                 ImageNode::default(),
-            ));
-            art.spawn((
-                Emblem(i),
-                Node {
-                    width: px(56),
-                    height: px(56),
-                    margin: UiRect::top(px(12)),
-                    border: UiRect::all(px(2)),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    display: Display::None,
-                    ..default()
-                },
-                BorderColor::all(TEXT),
-            ))
-            .with_child((
-                Letters(i),
-                Text::new(""),
-                hud.at(22.0, 800),
-                TextColor(TEXT),
             ));
         });
         // Its name, rarity and what it does.
@@ -437,16 +407,15 @@ fn show(
     mut parts: ParamSet<(
         Query<(&Key, &mut BackgroundColor)>,
         Query<(
-            AnyOf<(&Tag, &CardName, &Grade, &Words, &ComboText, &Note, &Letters)>,
+            AnyOf<(&Tag, &CardName, &Grade, &Words, &ComboText, &Note)>,
             &mut Text,
             &mut TextColor,
         )>,
         Query<
             (
-                AnyOf<(&Gun, &Picture, &Emblem, &ComboBox)>,
+                AnyOf<(&Gun, &Picture, &ComboBox)>,
                 &mut Node,
                 Option<&mut ImageNode>,
-                Option<&mut BorderColor>,
             ),
             Without<Frame>,
         >,
@@ -512,7 +481,7 @@ fn show(
         }
     }
     for (which, mut text, mut color) in &mut parts.p1() {
-        let (tag, name, grade, words, combo, note, letters) = which;
+        let (tag, name, grade, words, combo, note) = which;
         let i = [
             tag.map(|t| t.0),
             name.map(|t| t.0),
@@ -520,7 +489,6 @@ fn show(
             words.map(|t| t.0),
             combo.map(|t| t.0),
             note.map(|t| t.0),
-            letters.map(|t| t.0),
         ]
         .into_iter()
         .flatten()
@@ -549,20 +517,16 @@ fn show(
             set(&mut text, if let Foot::Combo(s) = &f.foot { s } else { "" });
         } else if note.is_some() {
             set(&mut text, if let Foot::Note(s) = &f.foot { s } else { "" });
-        } else if letters.is_some() {
-            set(&mut text, if let Art::Emblem(s) = &f.art { s } else { "" });
-            color.set_if_neq(TextColor(tone));
         }
     }
-    for (which, mut node, image, border) in &mut parts.p2() {
-        let (gun, picture, emblem, combo) = which;
+    for (which, mut node, image) in &mut parts.p2() {
+        let (gun, picture, combo) = which;
         let i = gun
             .map(|g| g.0)
             .or(picture.map(|p| p.0))
-            .or(emblem.map(|e| e.0))
             .or(combo.map(|c| c.0))
             .unwrap_or(0);
-        let (Some(card), Some(f)) = (cards.get(i), faces.get(i)) else {
+        let Some(f) = faces.get(i) else {
             continue;
         };
         if gun.is_some() {
@@ -575,18 +539,13 @@ fn show(
                 }
             }
         } else if picture.is_some() {
-            shown(&mut node, matches!(f.art, Art::Image(_)));
-            if let (Art::Image(handle), Some(mut image)) = (&f.art, image)
-                && image.image != *handle
-            {
-                image.image = handle.clone();
-            }
-        } else if emblem.is_some() {
-            shown(&mut node, matches!(f.art, Art::Emblem(_)));
-            if let Some(mut border) = border {
-                let want = BorderColor::all(tone(card.rarity));
-                if *border != want {
-                    *border = want;
+            shown(&mut node, matches!(f.art, Art::Icon(..)));
+            if let (Art::Icon(handle, color), Some(mut image)) = (&f.art, image) {
+                if image.image != *handle {
+                    image.image = handle.clone();
+                }
+                if image.color != *color {
+                    image.color = *color;
                 }
             }
         } else if combo.is_some() {
