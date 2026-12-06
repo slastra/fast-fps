@@ -28,8 +28,8 @@ pub(super) fn plugin(app: &mut App) {
     )
     .console_command(
         "zombie",
-        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]]",
-        "survival: a zombie now, going for the nearest player (host); y drops it from a height",
+        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>]",
+        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random)",
     )
     .console_command("next_wave", "", "survival: end the breather now (host)")
     .console_command(
@@ -165,8 +165,15 @@ pub fn test_commands(
                 };
                 let wave = runs.single().map_or(1, |r| r.0.wave.max(1));
                 let yaw = at.x.atan2(at.z);
+                let body = cmd
+                    .args
+                    .iter()
+                    .position(|a| a == "body")
+                    .and_then(|i| cmd.args.get(i + 1))
+                    .and_then(|n| n.parse::<u8>().ok())
+                    .unwrap_or_else(|| rand::Rng::random(&mut rand::rng()));
                 // Past the end of its route, so it goes for the nearest player.
-                spawn_zombie(&mut commands, id, wave, 0, usize::MAX, at, yaw);
+                spawn_zombie(&mut commands, id, wave, 0, usize::MAX, at, yaw, body);
             }
             _ => {}
         }

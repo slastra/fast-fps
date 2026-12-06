@@ -8,6 +8,7 @@
 //! | [`read_script`] | a file, read at once | fetched from the server, later |
 //! | [`pointer_locked`] | what Bevy says | what the page says |
 //! | [`default_lobby`] | `DEFAULT_LOBBY` | the server the page came from |
+//! | [`read_file`], [`write_file`] | files, for dev tools like `fit` | not there |
 //!
 //! Anything else browser-specific belongs here too, so the rest of the game
 //! stays one code path.
@@ -122,6 +123,21 @@ mod native {
     pub fn pointer_locked() -> Option<bool> {
         None
     }
+
+    /// A file's bytes, for dev tools.
+    pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
+        std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+    }
+
+    /// Write a file for dev tools, making its folder if need be.
+    pub fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+        path.parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(std::fs::create_dir_all)
+            .unwrap_or(Ok(()))
+            .and_then(|()| std::fs::write(path, bytes))
+            .map_err(|e| format!("{}: {e}", path.display()))
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -177,6 +193,16 @@ mod web {
     pub fn pointer_locked() -> Option<bool> {
         let document = web_sys::window()?.document()?;
         Some(document.pointer_lock_element().is_some())
+    }
+
+    /// A page has no files to read.
+    pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
+        Err(format!("{path}: a browser has no files"))
+    }
+
+    /// Nor any to write.
+    pub fn write_file(path: &std::path::Path, _bytes: &[u8]) -> Result<(), String> {
+        Err(format!("{}: a browser has no files", path.display()))
     }
 }
 

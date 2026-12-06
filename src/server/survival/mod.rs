@@ -23,6 +23,7 @@ mod draft;
 mod drops;
 mod effects;
 mod kinds;
+mod limbs;
 mod loadout;
 mod status;
 mod waves;
@@ -77,7 +78,7 @@ pub(super) fn plugin(app: &mut App) {
                 kinds::bursts,
                 kinds::gas,
                 status::tick,
-                effects::on_hit,
+                (effects::on_hit, limbs::sever).chain(),
                 effects::on_boom,
                 effects::fires,
                 downed::fall,

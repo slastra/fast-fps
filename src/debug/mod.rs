@@ -9,6 +9,7 @@
 //!
 //! See `docs/harness.md`, `scripts/harness.sh` and `tests/harness/*.cfg`.
 
+mod fit;
 mod hud_toggle;
 mod perf;
 pub mod probe;
@@ -43,6 +44,7 @@ pub(super) fn plugin(app: &mut App) {
             perf::plugin,
             hud_toggle::plugin,
             showgun::plugin,
+            fit::plugin,
         ));
 
     app.console_command(
@@ -72,7 +74,7 @@ struct Spin(f32);
 #[derive(Resource, Default)]
 struct PendingLook(Option<Quat>);
 
-fn shot_path(name: &str) -> PathBuf {
+pub(super) fn shot_path(name: &str) -> PathBuf {
     let name = if name.ends_with(".png") {
         name.to_string()
     } else {

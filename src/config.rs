@@ -125,6 +125,15 @@ pub const SURVIVAL_PICKUP_RANGE: f32 = 1.3;
 pub const SURVIVAL_PICKUP_SECS: f32 = 30.0;
 /// Health a medkit gives back.
 pub const SURVIVAL_MEDKIT: f32 = 35.0;
+/// How much damage takes off a zombie's leg, and an arm, against its full
+/// health (`server/survival/limbs.rs`).
+pub const SURVIVAL_LEG_HEALTH: f32 = 0.35;
+pub const SURVIVAL_ARM_HEALTH: f32 = 0.25;
+/// A zombie without a leg crawls at this much of its speed. One without an
+/// arm hits for this much, and one without either only bites, for less.
+pub const SURVIVAL_LEGLESS_SPEED: f32 = 0.45;
+pub const SURVIVAL_ONE_ARM_DAMAGE: f32 = 0.6;
+pub const SURVIVAL_ARMLESS_DAMAGE: f32 = 0.3;
 /// Where players start, and come back after bleeding out: inside the keep.
 pub const SURVIVAL_KEEP: [Vec3; 4] = [
     Vec3::new(-2.0, 1.2, 2.5),

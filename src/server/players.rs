@@ -45,8 +45,17 @@ pub fn stamp_joined(
 #[derive(Component, Default, PartialEq, Clone, Copy)]
 pub struct CrouchedHitbox(bool);
 
+/// Server-only: a body with a hitbox of its own, shaped to how it's drawn
+/// (survival's crouching leaper, its round bloater), kept as it is rather
+/// than swapped for crouching, and how far above its collider center its
+/// head starts (`combat::head_line`).
+#[derive(Component)]
+pub struct OwnHitbox {
+    pub head_line: f32,
+}
+
 /// Standing: 1.8 m tall. Crouched: 1.34 m, keeping the feet where they are.
-fn hitbox_shape(crouched: bool) -> Collider {
+pub fn hitbox_shape(crouched: bool) -> Collider {
     if crouched {
         Collider::compound(vec![(
             Vec3::Y * -0.23,
@@ -221,11 +230,23 @@ pub fn receive_moves(
 
 pub fn hitboxes_follow_pose(
     mut commands: Commands,
-    mut query: Query<(Entity, &Pose, &mut Transform, &mut CrouchedHitbox), Changed<Pose>>,
+    mut query: Query<
+        (
+            Entity,
+            &Pose,
+            &mut Transform,
+            &mut CrouchedHitbox,
+            Has<OwnHitbox>,
+        ),
+        Changed<Pose>,
+    >,
 ) {
-    for (entity, pose, mut transform, mut crouched) in &mut query {
+    for (entity, pose, mut transform, mut crouched, own) in &mut query {
         transform.translation = pose.pos;
         transform.rotation = Quat::from_rotation_y(pose.yaw);
+        if own {
+            continue;
+        }
         let now = pose.has(Pose::CROUCH);
         if crouched.0 != now {
             crouched.0 = now;

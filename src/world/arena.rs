@@ -50,6 +50,43 @@ pub const BREACHES: [(usize, usize); 12] = [
 /// How wide and high a breach is.
 pub const BREACH_SIZE: Vec2 = Vec2::new(1.7, 2.4);
 
+/// The keep's walls are this high; its half roof's top is 0.4 m above.
+const KEEP_HEIGHT: f32 = 4.5;
+/// The corner platforms' tops.
+const PLATFORM_HEIGHT: f32 = 2.6;
+
+/// A ramp: its surface runs from `low` to `high` (both on the surface), and
+/// it is `width` across.
+pub struct Ramp {
+    pub low: Vec3,
+    pub high: Vec3,
+    pub width: f32,
+}
+
+/// Every ramp, for building them and for zombies finding their way up
+/// (`server/survival/zombies.rs`): first the one onto the keep's roof from
+/// the west, then one onto each corner platform, running along x toward the
+/// middle of the arena.
+pub const RAMPS: [Ramp; 5] = [
+    Ramp {
+        low: Vec3::new(-16.5, 0.0, 0.0),
+        high: Vec3::new(-6.4, KEEP_HEIGHT + 0.4, 0.0),
+        width: 3.0,
+    },
+    platform_ramp(1.0, 1.0),
+    platform_ramp(-1.0, 1.0),
+    platform_ramp(1.0, -1.0),
+    platform_ramp(-1.0, -1.0),
+];
+
+const fn platform_ramp(sx: f32, sz: f32) -> Ramp {
+    Ramp {
+        low: Vec3::new(13.0 * sx, 0.0, 24.0 * sz),
+        high: Vec3::new(20.5 * sx, PLATFORM_HEIGHT, 24.0 * sz),
+        width: 2.6,
+    }
+}
+
 /// Where breach `i` is on the wall's inner face (x, z), and which way is
 /// inward.
 pub const fn breach(i: usize) -> (Vec2, Vec2) {
@@ -589,7 +626,7 @@ fn perimeter(b: &mut Builder) {
 }
 
 fn keep(b: &mut Builder) {
-    let h = 4.5;
+    let h = KEEP_HEIGHT;
     let t = 0.8;
     let door = 1.3;
     // North and south walls with a doorway and lintel.
@@ -684,11 +721,8 @@ fn keep(b: &mut Builder) {
         STONE_DARK,
         0.06,
     );
-    b.ramp(
-        Vec3::new(-16.5, 0.0, 0.0),
-        Vec3::new(-6.4, h + 0.4, 0.0),
-        3.0,
-    );
+    let ramp = &RAMPS[0];
+    b.ramp(ramp.low, ramp.high, ramp.width);
     // Banners beside the south and east doors.
     let cloth = Color::srgb(0.5, 0.07, 0.08);
     let gold = Color::srgb(0.75, 0.55, 0.16);
@@ -705,7 +739,7 @@ fn keep(b: &mut Builder) {
 }
 
 fn platforms(b: &mut Builder) {
-    let height = 2.6;
+    let height = PLATFORM_HEIGHT;
     for (sx, sz) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
         let center = Vec3::new(24.0 * sx, height / 2.0, 24.0 * sz);
         b.block(
@@ -722,11 +756,7 @@ fn platforms(b: &mut Builder) {
             Vec3::new(7.2, 0.24, 7.2),
             STONE_DARK,
         );
-        // Ramp runs along x toward the middle of the arena.
-        b.ramp(
-            Vec3::new(13.0 * sx, 0.0, 24.0 * sz),
-            Vec3::new(20.5 * sx, height, 24.0 * sz),
-            2.6,
-        );
+        let ramp = platform_ramp(sx, sz);
+        b.ramp(ramp.low, ramp.high, ramp.width);
     }
 }

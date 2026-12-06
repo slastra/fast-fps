@@ -18,7 +18,7 @@ use crate::{
     physics::Layer,
     server::{
         dummies::DownTimer,
-        players::{PlayerClient, find_player, respawn},
+        players::{OwnHitbox, PlayerClient, find_player, respawn},
         rules::{Died, Disarmed, Rules, Untouchable},
     },
     weapon::{Class, KNIFE, WeaponKind},
@@ -76,9 +76,14 @@ pub struct BotShot {
     pub dir: Vec3,
 }
 
-/// Height above the collider center where the head starts.
-pub fn head_line(pose: &Pose) -> f32 {
-    if pose.has(Pose::CROUCH) { 0.12 } else { 0.48 }
+/// Height above the collider center where the head starts: a body's own
+/// (`players::OwnHitbox`), or a player's, crouching or not.
+pub fn head_line(pose: &Pose, own: Option<&OwnHitbox>) -> f32 {
+    match own {
+        Some(own) => own.head_line,
+        None if pose.has(Pose::CROUCH) => 0.12,
+        None => 0.48,
+    }
 }
 
 /// What one hit did to its target.
@@ -110,6 +115,7 @@ pub struct Hits<'w, 's> {
             Has<Out>,
             Has<Mob>,
             Has<Untouchable>,
+            Option<&'static OwnHitbox>,
         ),
     >,
     rules: Res<'w, Rules>,
@@ -146,7 +152,7 @@ impl Hits<'_, '_> {
         let attacker_is_player = self.targets.get(attacker).is_ok_and(|t| t.2);
         let friendly_fire = self.rules.friendly_fire;
         let respawns = self.rules.respawn;
-        let Ok((mut health, pose, is_player, downed, out, mob, untouchable)) =
+        let Ok((mut health, pose, is_player, downed, out, mob, untouchable, _)) =
             self.targets.get_mut(target)
         else {
             return None;
@@ -407,11 +413,11 @@ pub fn shoot(
             let point = from + dir * hit.distance;
             end = point;
             normal = hit.normal;
-            let Ok((_, pose, ..)) = hits.targets.get(hit.entity) else {
+            let Ok((_, pose, .., own)) = hits.targets.get(hit.entity) else {
                 // The world stops a bullet.
                 break;
             };
-            let head = point.y > pose.pos.y + head_line(pose);
+            let head = point.y > pose.pos.y + head_line(pose, own);
             let falloff = def.falloff_per_10m.powf(travelled / 10.0);
             let amount = hits.damage(shooter, weapon, head) * falloff;
             if let Some(hurt) = hits.hurt(shooter, hit.entity, amount, head, weapon) {

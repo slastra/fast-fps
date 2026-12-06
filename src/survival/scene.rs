@@ -1,5 +1,5 @@
 //! Survival in the world: the cracks in the walls, ammo boxes and medkits,
-//! a glow on zombies that are burning, chilled or frozen, and the brief
+//! a tint on zombies that are burning, chilled or frozen, and the brief
 //! flashes the server sends (shock arcs, bursts, burning ground, dust,
 //! healing). All of it is for looks; none of it touches the level's
 //! collision.
@@ -28,7 +28,6 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Flashes>()
         .add_systems(Startup, (make_assets, make_cracks).chain())
         .add_observer(dress_pickup)
-        .add_observer(add_aura)
         .add_systems(
             Update,
             (
@@ -36,7 +35,7 @@ pub(super) fn plugin(app: &mut App) {
                 burst_open,
                 settle_debris,
                 spin_pickups,
-                auras,
+                tint,
                 pulse_boils,
                 flare_eyes,
                 embers,
@@ -115,21 +114,26 @@ fn make_assets(
         ammo_band,
         med,
         med_cross,
-        burn: materials.add(glowing(
-            Color::srgb(1.0, 0.45, 0.1),
-            LinearRgba::rgb(3.0, 1.0, 0.2),
-            0.28,
-        )),
-        chill: materials.add(glowing(
-            Color::srgb(0.5, 0.75, 1.0),
-            LinearRgba::rgb(0.3, 0.8, 2.0),
-            0.22,
-        )),
-        ice: materials.add(glowing(
-            Color::srgb(0.75, 0.9, 1.0),
-            LinearRgba::rgb(0.6, 1.0, 1.6),
-            0.55,
-        )),
+        // The body's own colors (they're in its mesh) under a tint, and a
+        // little glow so it reads at night.
+        burn: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.72, 0.55),
+            emissive: LinearRgba::rgb(0.25, 0.06, 0.0),
+            perceptual_roughness: 0.85,
+            ..default()
+        }),
+        chill: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.62, 0.8, 1.0),
+            emissive: LinearRgba::rgb(0.0, 0.04, 0.12),
+            perceptual_roughness: 0.85,
+            ..default()
+        }),
+        ice: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.78, 0.92, 1.0),
+            emissive: LinearRgba::rgb(0.08, 0.16, 0.26),
+            perceptual_roughness: 0.25,
+            ..default()
+        }),
         arc: materials.add(glowing(
             Color::srgb(0.7, 0.85, 1.0),
             LinearRgba::rgb(4.0, 6.0, 12.0),
@@ -466,73 +470,43 @@ fn spin_pickups(time: Res<Time>, mut pickups: Query<(&Pickup, &mut Transform)>) 
     }
 }
 
-/// The glow around a zombie that's burning, chilled or frozen.
+/// The effects a zombie's body is tinted for, as last drawn.
 #[derive(Component)]
-struct Aura(u8);
+struct Tinted(u8);
 
-fn add_aura(add: On<Add<Mob>>, assets: Res<SceneAssets>, mut commands: Commands) {
-    commands.entity(add.entity).with_child((
-        Aura(0),
-        Mesh3d(assets.ball.clone()),
-        MeshMaterial3d(assets.burn.clone()),
-        Transform::from_scale(Vec3::new(1.0, 1.9, 1.0)),
-        Visibility::Hidden,
-        NotShadowCaster,
-    ));
-}
-
-fn auras(
-    time: Res<Time>,
-    mobs: Query<(&Mob, &Children)>,
-    mut glows: Query<(
-        &mut Aura,
-        &mut Visibility,
-        &mut MeshMaterial3d<StandardMaterial>,
-        &mut Mesh3d,
-        &mut Transform,
-    )>,
+/// Tint a burning, chilled or frozen zombie's body (frozen over chilled
+/// over burning), and give it back its own colors when the effect ends.
+/// Only the body: its eyes keep their glow.
+fn tint(
+    mobs: Query<(Entity, &Mob, &AvatarRig, Option<&Tinted>)>,
+    children: Query<&Children>,
+    mut parts: Query<&mut MeshMaterial3d<StandardMaterial>>,
     assets: Res<SceneAssets>,
+    mut commands: Commands,
 ) {
-    let flicker = 1.0 + 0.06 * (time.elapsed_secs() * 17.0).sin();
-    for (mob, children) in &mobs {
-        for child in children {
-            let Ok((mut aura, mut visibility, mut material, mut mesh, mut transform)) =
-                glows.get_mut(*child)
-            else {
-                continue;
-            };
-            let burning = mob.flags & BURNING != 0;
-            if burning {
-                transform.scale = Vec3::new(flicker, 1.9 * flicker, flicker);
-            }
-            if aura.0 == mob.flags {
-                continue;
-            }
-            aura.0 = mob.flags;
-            let frozen = mob.flags & FROZEN != 0;
-            let look = if frozen {
-                Some(&assets.ice)
-            } else if burning {
-                Some(&assets.burn)
-            } else if mob.flags & CHILLED != 0 {
-                Some(&assets.chill)
-            } else {
-                None
-            };
-            match look {
-                Some(look) => {
-                    material.0 = look.clone();
-                    *visibility = Visibility::Inherited;
-                    // Frozen: a block of ice. Otherwise a glow around it.
-                    if frozen {
-                        mesh.0 = assets.cube.clone();
-                        transform.scale = Vec3::new(0.95, 1.95, 0.95);
-                    } else {
-                        mesh.0 = assets.ball.clone();
-                        transform.scale = Vec3::new(1.0, 1.9, 1.0);
-                    }
+    for (entity, mob, rig, tinted) in &mobs {
+        let effects = mob.flags & (BURNING | CHILLED | FROZEN);
+        if tinted.map_or(0, |t| t.0) == effects {
+            continue;
+        }
+        commands.entity(entity).insert(Tinted(effects));
+        let wanted = if effects & FROZEN != 0 {
+            &assets.ice
+        } else if effects & CHILLED != 0 {
+            &assets.chill
+        } else if effects & BURNING != 0 {
+            &assets.burn
+        } else {
+            &rig.material
+        };
+        let body = [&rig.material, &assets.burn, &assets.chill, &assets.ice];
+        for bone in rig.bones {
+            for part in children.get(bone).into_iter().flatten() {
+                if let Ok(mut material) = parts.get_mut(*part)
+                    && body.contains(&&material.0)
+                {
+                    material.0 = wanted.clone();
                 }
-                None => *visibility = Visibility::Hidden,
             }
         }
     }

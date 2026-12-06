@@ -18,7 +18,8 @@ use bevy::prelude::*;
 
 use super::{
     ik,
-    rig::{ARM, AvatarRig, BONE_COUNT, Bone, FEET_Y, LEG},
+    physique::Frame,
+    rig::{AvatarRig, BONE_COUNT, Bone, FEET_Y},
 };
 use crate::{
     net::{Loadout, Pose},
@@ -29,7 +30,8 @@ use crate::{
 const RUN_SPEED: f32 = 10.0;
 /// How far the hips drop in a full crouch.
 const CROUCH_DROP: f32 = 0.36;
-/// How far the hips drop kneeling (downed).
+/// How far the hips drop kneeling (downed), and at most crouching on a
+/// squat (`Gait::squat`).
 const KNEEL_DROP: f32 = 0.5;
 
 #[derive(Component)]
@@ -54,6 +56,8 @@ pub struct AvatarAnim {
     /// favors (1 or -1).
     pub gait: Gait,
     pub side: f32,
+    /// The skeleton's sizes (a player's, or a body's own, `physique.rs`).
+    pub frame: Frame,
     /// A head snapped back by a headshot, easing to 0.
     pub snap: f32,
     /// Aim pitch in radians, positive up.
@@ -89,6 +93,7 @@ impl Default for AvatarAnim {
             crawl: 0.0,
             gait: Gait::default(),
             side: 1.0,
+            frame: Frame::PLAYER,
             snap: 0.0,
             pitch: 0.0,
             recoil: 0.0,
@@ -113,6 +118,25 @@ pub struct Gait {
     pub lean: f32,
     /// A heavy, bouncing stride.
     pub stomp: f32,
+    /// Carries nothing: the hands hang and swing at its sides instead of
+    /// holding a gun (until it reaches, swings or crawls).
+    pub unarmed: bool,
+    /// How far down the hips are held, meters: the knees bend, for a
+    /// squat-legged waddle or a crouch.
+    pub squat: f32,
+    /// How much farther apart the feet are set, meters, each side.
+    pub stance: f32,
+    /// A longer stride than the speed asks for: 0.5 is half as long again.
+    pub stride: f32,
+    /// Knees turned out: 1 points them halfway between forward and out to
+    /// the side.
+    pub splay: f32,
+    /// Where its reaching hands are, meters from a player's: lower, nearer
+    /// the body, and farther apart (`reach_wide` spreads a crawler's planted
+    /// hands too).
+    pub reach_low: f32,
+    pub reach_short: f32,
+    pub reach_wide: f32,
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -249,9 +273,13 @@ pub struct RigPose {
 
 pub fn compute(a: &AvatarAnim) -> RigPose {
     let mut bones = [Transform::IDENTITY; BONE_COUNT];
-    for (i, def) in super::rig::SKELETON.iter().enumerate() {
-        bones[i].translation = Vec3::from(def.offset);
-    }
+    let fr = &a.frame;
+    bones
+        .iter_mut()
+        .zip(fr.offsets)
+        .for_each(|(bone, at)| bone.translation = at);
+    // A longer arm or leg reaches farther and steps farther.
+    let (reach_k, leg_k) = (fr.reach(), fr.stride());
     let hold = hold(a.weapon);
 
     // --- Locomotion parameters -------------------------------------------
@@ -267,7 +295,10 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
     let gait = (speed / RUN_SPEED).clamp(0.0, 1.0);
     // Sized so a planted foot matches ground speed mid-stance, up to the
     // reach of the leg. Past that the feet slide, which reads fine at a sprint.
-    let stride = (speed / (TAU * stride_freq(speed))).min(0.36) * (1.0 - 0.3 * a.crouch) * ground;
+    let stride = (speed / (TAU * stride_freq(speed))).min(0.36 * leg_k)
+        * (1.0 + a.gait.stride)
+        * (1.0 - 0.3 * a.crouch)
+        * ground;
     let lift = (0.05 + 0.2 * gait) * moving;
     let cycle = a.phase * TAU;
     let breathe = (a.time * 1.6).sin();
@@ -283,7 +314,11 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
         - 0.03 * g.stomp * moving * (2.0 * cycle).cos().abs();
     let upright = Vec3::new(
         0.0,
-        Bone::Hips.offset().y - CROUCH_DROP * a.crouch - 0.04 * gait * ground + bob - 0.14 * a.land
+        fr.offset(Bone::Hips).y
+            - (CROUCH_DROP * a.crouch + g.squat * ground).min(KNEEL_DROP)
+            - 0.04 * gait * ground
+            + bob
+            - 0.14 * a.land
             + 0.004 * breathe
             - KNEEL_DROP * a.down,
         0.05 * a.crouch,
@@ -318,7 +353,7 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
         let (sin, cos) = (cycle + offset).sin_cos();
         // At rest the support-side foot sits a little forward.
         let rest = Vec3::new(
-            side * (0.11 + 0.04 * a.crouch),
+            side * (0.11 + 0.04 * a.crouch + g.stance),
             FEET_Y,
             side * 0.06 * (1.0 - moving),
         );
@@ -336,9 +371,9 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
             if side > 0.0 { 0.14 } else { -0.16 },
         );
         let foot = planted.lerp(airborne, a.air);
-        let hip = hips_pos + hips_rot * thigh.offset();
-        let pole = hips_rot * Vec3::new(side * 0.2, 0.0, -1.0);
-        let limb = ik::two_bone(hip, foot, LEG.0, LEG.1, pole, -1.0);
+        let hip = hips_pos + hips_rot * fr.offset(thigh);
+        let pole = hips_rot * Vec3::new(side * (0.2 + g.splay), 0.0, -1.0);
+        let limb = ik::two_bone(hip, foot, fr.leg.0, fr.leg.1, pole, -1.0);
         bones[thigh.index()].rotation = hips_rot.inverse() * limb.upper;
         bones[shin.index()].rotation = limb.upper.inverse() * limb.lower;
     }
@@ -349,15 +384,16 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
     let torso_local = Quat::from_rotation_x(
         -0.3 * a.crouch - 0.45 * a.down + 0.3 * a.pitch + a.flinch.x - g.lean,
     ) * Quat::from_rotation_z(a.flinch.y + 0.08 * g.shamble * a.side)
-        * Quat::from_rotation_y(-hold.blade - twist);
+        // Empty hands face square on; a gun turns the shoulders side-on.
+        * Quat::from_rotation_y(-if g.unarmed { 0.0 } else { hold.blade } - twist);
     let torso_rot = hips_rot * torso_local;
-    let torso_pos = hips_pos + hips_rot * Bone::Torso.offset();
+    let torso_pos = hips_pos + hips_rot * fr.offset(Bone::Torso);
     bones[Bone::Torso.index()].rotation = torso_local;
 
     let aim = Quat::from_rotation_x(a.pitch);
     let loll = g.shamble * (0.3 * a.side + 0.12 * (a.time * 1.3).sin());
     let head_rot = aim
-        * Quat::from_rotation_x(0.7 * a.flinch.x - 0.25 * g.shamble + 0.7 * a.snap)
+        * Quat::from_rotation_x(0.7 * a.flinch.x - 0.5 * g.shamble + 0.7 * a.snap)
         * Quat::from_rotation_z(0.7 * a.flinch.y + loll);
     bones[Bone::Head.index()].rotation = torso_rot.inverse() * head_rot;
 
@@ -395,6 +431,19 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
     // While reloading the support hand works the magazine.
     let magazine = gun_pos + gun_rot * Vec3::new(0.0, -0.2 + 0.04 * (a.time * 9.0).sin(), -0.14);
     let left_hand = support.lerp(magazine, reload);
+    // Nothing in its hands: they hang at its sides, swinging against the
+    // stride.
+    let (left_hand, right_hand) = if g.unarmed {
+        let hang = |side: f32, arm: Bone| {
+            let swing = 0.12 * moving * (cycle + if side < 0.0 { 0.0 } else { PI }).sin();
+            torso_pos
+                + torso_rot
+                    * (fr.offset(arm) + Vec3::new(side * 0.07, -0.53, -0.04 + swing) * reach_k)
+        };
+        (hang(-1.0, Bone::UpperArmL), hang(1.0, Bone::UpperArmR))
+    } else {
+        (left_hand, right_hand)
+    };
     // A mob reaches forward with both hands, and raises them to swing.
     let reach = smoothstep(0.0, 1.0, a.reach);
     let (left_hand, right_hand) = if reach > 0.0 {
@@ -405,14 +454,17 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
             } else {
                 0.0
             };
+            // The gait's own hold, given up for a swing.
+            let slack = 1.0 - a.swing;
             torso_pos
                 + torso_rot
-                    * (arm.offset()
-                        + Vec3::new(
-                            side * 0.04,
-                            -0.06 + 0.32 * a.swing - 0.34 * droop,
-                            -0.56 + 0.12 * a.swing + 0.24 * droop,
-                        ))
+                    * (fr.offset(arm)
+                        + reach_k
+                            * Vec3::new(
+                                side * (0.04 + g.reach_wide * slack),
+                                -0.06 + 0.32 * a.swing - 0.34 * droop - g.reach_low * slack,
+                                -0.56 + 0.12 * a.swing + 0.24 * droop + g.reach_short * slack,
+                            ))
         };
         (
             left_hand.lerp(out(-1.0, Bone::UpperArmL), reach),
@@ -427,7 +479,7 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
         let pull = |side: f32, offset: f32| {
             let (sin, cos) = (cycle + offset).sin_cos();
             Vec3::new(
-                side * 0.24,
+                side * (0.24 + g.reach_wide),
                 FEET_Y + 0.05 + 0.1 * moving * cos.max(0.0) + 0.35 * a.swing,
                 -0.42 - 0.18 * moving * sin - 0.12 * a.swing,
             )
@@ -444,10 +496,10 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
         (-1.0, Bone::UpperArmL, Bone::ForearmL, left_hand),
         (1.0, Bone::UpperArmR, Bone::ForearmR, right_hand),
     ] {
-        let shoulder = torso_pos + torso_rot * upper.offset();
+        let shoulder = torso_pos + torso_rot * fr.offset(upper);
         // Elbows point down, out and a little back.
         let pole = torso_rot * Vec3::new(side * 0.6, -1.0, 0.4);
-        let limb = ik::two_bone(shoulder, hand, ARM.0, ARM.1, pole, 1.0);
+        let limb = ik::two_bone(shoulder, hand, fr.arm.0, fr.arm.1, pole, 1.0);
         bones[upper.index()].rotation = torso_rot.inverse() * limb.upper;
         bones[fore.index()].rotation = limb.upper.inverse() * limb.lower;
     }
@@ -501,6 +553,7 @@ pub fn apply(avatars: Query<(&AvatarRig, &AvatarAnim)>, mut transforms: Query<&m
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::avatar::rig::{ARM, LEG};
 
     /// Root-space position and rotation of every joint.
     fn globals(pose: &RigPose) -> [(Vec3, Quat); BONE_COUNT] {
@@ -562,6 +615,14 @@ mod tests {
                     shamble: if a.phase < 0.4 { 1.0 } else { 0.0 },
                     lean: 0.35 * a.recoil,
                     stomp: if a.phase > 0.6 { 1.0 } else { 0.0 },
+                    unarmed: a.phase > 0.5,
+                    squat: 0.3 * a.land,
+                    stance: 0.1 * a.air,
+                    stride: 0.5 * a.reload,
+                    splay: a.land,
+                    reach_low: 0.3 * a.hide,
+                    reach_short: 0.2 * a.flinch.x,
+                    reach_wide: 0.2 * a.holster,
                 },
                 side: if a.crouch > 0.5 { -1.0 } else { 1.0 },
                 snap: if a.phase > 0.7 { 1.0 } else { 0.0 },

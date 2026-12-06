@@ -13,6 +13,7 @@ mod debug;
 mod dedicated;
 mod duel;
 mod hud;
+mod kit;
 mod lowpoly;
 mod net;
 mod physics;

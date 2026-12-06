@@ -272,6 +272,53 @@ pub fn tube(back: f32, front: f32, length: f32, sides: u32) -> Mesh {
     wound(&tris)
 }
 
+/// One cross-section of a [`loft`]: its height, its half-width across x,
+/// and how far it reaches forward (-z) and back (+z).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub y: f32,
+    pub half: f32,
+    pub front: f32,
+    pub back: f32,
+}
+
+/// A body through `rings` (bottom to top), each a `sides`-gon, joined by
+/// flat faces and capped at both ends: a trunk, a limb. With an even
+/// `sides` a flat face looks straight forward, so a ring that reaches
+/// farther forward than the one below makes a single sloping plane.
+pub fn loft(rings: &[Ring], sides: u32) -> Mesh {
+    let point = |r: &Ring, k: u32| {
+        let a = (k as f32 + 0.5) / sides as f32 * TAU;
+        let (sin, cos) = a.sin_cos();
+        let z = if cos > 0.0 {
+            -r.front * cos
+        } else {
+            -r.back * cos
+        };
+        Vec3::new(r.half * sin, r.y, z)
+    };
+    let mut tris = Vec::new();
+    for pair in rings.windows(2) {
+        let (lo, hi) = (&pair[0], &pair[1]);
+        for k in 0..sides {
+            let (a0, a1) = (point(lo, k), point(lo, k + 1));
+            let (b0, b1) = (point(hi, k), point(hi, k + 1));
+            let mid = (lo.y + hi.y) / 2.0;
+            let out = (a0 + a1 + b0 + b1) / 4.0 - Vec3::Y * mid;
+            tris.push(facing(a0, a1, b1, out));
+            tris.push(facing(a0, b1, b0, out));
+        }
+    }
+    for (r, down) in [(&rings[0], true), (&rings[rings.len() - 1], false)] {
+        let center = Vec3::new(0.0, r.y, (r.back - r.front) / 2.0);
+        let toward = if down { Vec3::NEG_Y } else { Vec3::Y };
+        for k in 0..sides {
+            tris.push(facing(center, point(r, k), point(r, k + 1), toward));
+        }
+    }
+    wound(&tris)
+}
+
 /// Combine meshes into one. They must have the same attributes, which
 /// anything that has been through [`facet`] does.
 pub fn merge(parts: impl IntoIterator<Item = Mesh>) -> Mesh {

@@ -13,8 +13,9 @@ use bevy::prelude::*;
 
 use super::{
     WeaponKind,
-    models::{GunModel, Part, Piece, b, ball, c, s, t},
+    models::{GunModel, Moves, Piece},
 };
+use crate::kit::{Part, b, ball, c, s, t};
 
 const METAL: Color = Color::srgb(0.11, 0.11, 0.13);
 const WORN: Color = Color::srgb(0.2, 0.2, 0.22);

@@ -15,6 +15,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ehttp = { version = "0.7", features = ["json"] }
 rand = "0.9"
+# PNG in and out for `fit` (debug/fit.rs); already in the tree through Bevy.
+image = { version = "0.25", default-features = false, features = ["png"] }
 tracing = { version = "0.1", features = ["max_level_debug", "release_max_level_warn"] }
 
 # Natively: UDP for players, plus a WebTransport socket for browser players on

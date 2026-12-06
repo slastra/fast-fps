@@ -8,7 +8,11 @@
 use bevy::prelude::*;
 use rand::{SeedableRng, rngs::StdRng};
 
-use crate::{lowpoly, render, weapon};
+use super::physique::{self, Frame, Paints, Physique};
+use crate::{
+    kit::{self, Part},
+    lowpoly, render, weapon,
+};
 
 /// Ground level relative to the player entity.
 pub const FEET_Y: f32 = -0.9;
@@ -52,10 +56,6 @@ pub enum Paint {
     Boot,
     /// The glowing visor.
     Glow,
-    /// Bone and claw.
-    Pale,
-    /// Dull iron.
-    Metal,
 }
 
 pub struct BoxDef {
@@ -239,6 +239,11 @@ pub struct AvatarRig {
     pub parts: Vec<RigPart>,
     /// The vertex-colored material shared by body and gun.
     pub material: Handle<StandardMaterial>,
+    /// The skeleton's sizes.
+    pub frame: Frame,
+    /// It carries guns (a player); a zombie's hands are empty, and it drops
+    /// nothing when it dies.
+    pub armed: bool,
 }
 
 pub fn player_color(owner: u64) -> Color {
@@ -263,6 +268,29 @@ pub struct Look {
     pub hide: &'static [Bone],
     /// Boxes added to bones (a bloater's belly).
     pub extras: &'static [Extra],
+    /// Drawn from the shape kit instead of the player's boxes.
+    pub form: Option<Form>,
+    /// Drawn as a male or female body shaped by these numbers, on a
+    /// skeleton sized by them (`physique.rs`), ahead of `form`.
+    pub physique: Option<Physique>,
+}
+
+/// A body modeled with the shape kit (`kit.rs`): each bone's parts, in that
+/// bone's frame, merged into one mesh per bone (and one for whatever on it
+/// glows, its parts tagged [`GLOWS`]). The bones are the players',
+/// so it animates and falls as a ragdoll the same way.
+/// The tag for a form's part that glows (a bloater's boils), in the eyes'
+/// color.
+pub const GLOWS: u8 = 1;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Form {
+    pub parts: fn() -> Vec<(Bone, Part)>,
+    /// Where the eyes sit, between them, in the head's frame (they face -z).
+    pub eyes: [f32; 3],
+    /// How far apart the eyes are, and how big.
+    pub spread: f32,
+    pub eye: f32,
 }
 
 impl Look {
@@ -275,7 +303,30 @@ impl Look {
             eyes: Eyes::Visor,
             hide: &[],
             extras: &[],
+            form: None,
+            physique: None,
         }
+    }
+
+    /// The skeleton it's drawn on.
+    pub fn frame(&self) -> Frame {
+        self.physique.map_or(Frame::PLAYER, |p| p.frame())
+    }
+
+    /// Its kit parts by bone, and where its eyes go (between them, how far
+    /// apart, how big), if it's built from the kit.
+    fn kit(&self) -> Option<(Vec<(Bone, Part)>, ([f32; 3], f32, f32))> {
+        if let Some(p) = &self.physique {
+            let paints = Paints {
+                top: self.body,
+                bottom: self.trim,
+                ..Paints::ZOMBIE
+            };
+            let mut parts = physique::body(p, &paints);
+            parts.retain(|(bone, _)| !self.hide.contains(bone));
+            return Some((parts, physique::eyes(p)));
+        }
+        self.form.map(|f| ((f.parts)(), (f.eyes, f.spread, f.eye)))
     }
 }
 
@@ -295,15 +346,6 @@ pub struct Extra {
     pub size: [f32; 3],
     pub center: [f32; 3],
     pub paint: Paint,
-}
-
-pub const fn extra(bone: Bone, size: [f32; 3], center: [f32; 3], paint: Paint) -> Extra {
-    Extra {
-        bone,
-        size,
-        center,
-        paint,
-    }
 }
 
 /// Meshes and materials that bodies of one kind share (mobs of a kind all
@@ -349,7 +391,6 @@ pub fn spawn_with(
     mut shared: Option<&mut Shared>,
 ) -> AvatarRig {
     let mut rng = StdRng::seed_from_u64(seed);
-    let team = look.body;
     let made = shared.as_ref().and_then(|s| s.materials.clone());
     let (material, glow) = made.unwrap_or_else(|| {
         let material = materials.add(StandardMaterial {
@@ -378,58 +419,37 @@ pub fn spawn_with(
         ))
         .id();
 
+    let plan = layout(&look);
+    let frame = look.frame();
+    // The form's parts, by bone, built only if a mesh has to be made.
+    let mut forms: Option<Vec<(Bone, Part)>> = None;
     let mut bones = [Entity::PLACEHOLDER; BONE_COUNT];
     let mut parts = Vec::new();
     for def in &SKELETON {
         let parent = def.parent.map_or(root, |p| bones[p.index()]);
         let joint = commands
             .spawn((
-                Transform::from_translation(Vec3::from(def.offset)),
+                Transform::from_translation(frame.offset(def.bone)),
                 Visibility::default(),
                 ChildOf(parent),
             ))
             .id();
         bones[def.bone.index()] = joint;
 
-        // This bone's boxes, as the look shapes them.
-        let mut boxes: Vec<(Vec3, Vec3, Paint)> = Vec::new();
-        if !look.hide.contains(&def.bone) {
-            for b in def.boxes {
-                let (size, center) = (Vec3::from(b.size), Vec3::from(b.center));
-                if matches!(b.paint, Paint::Glow) && look.eyes == Eyes::Dots {
-                    for side in [-1.0, 1.0] {
-                        let dot = Vec3::new(0.065 * side, 0.01, 0.0);
-                        boxes.push((Vec3::new(0.06, 0.06, 0.04), center + dot, Paint::Glow));
-                    }
-                } else {
-                    boxes.push((size, center, b.paint));
-                }
-            }
-        }
-        for e in look.extras.iter().filter(|e| e.bone == def.bone) {
-            boxes.push((Vec3::from(e.size), Vec3::from(e.center), e.paint));
-        }
-
-        for (size, center, paint) in boxes {
-            let is_glow = matches!(paint, Paint::Glow);
+        for (slot, center) in plan
+            .iter()
+            .filter(|p| p.0.bone() == def.bone)
+            .map(|p| (&p.0, p.1))
+        {
+            let is_glow = matches!(slot, Slot::Glow(..) | Slot::Form(_, true));
             let reuse = shared
                 .as_ref()
                 .and_then(|s| s.meshes.get(box_index).cloned());
-            let (mesh, mat) = if is_glow {
-                let mesh = reuse.unwrap_or_else(|| meshes.add(Cuboid::from_size(size)));
-                (mesh, glow.clone())
+            let mesh = reuse.unwrap_or_else(|| meshes.add(slot.mesh(&look, &mut rng, &mut forms)));
+            let mat = if is_glow {
+                glow.clone()
             } else {
-                let color = match paint {
-                    Paint::Team => team,
-                    Paint::TeamDark => look.trim,
-                    Paint::Dark => Color::srgb(0.09, 0.09, 0.11),
-                    Paint::Boot | Paint::Glow => Color::srgb(0.04, 0.04, 0.05),
-                    Paint::Pale => Color::srgb(0.81, 0.78, 0.69),
-                    Paint::Metal => Color::srgb(0.26, 0.27, 0.3),
-                };
-                let mesh = reuse
-                    .unwrap_or_else(|| meshes.add(lowpoly::block(size, color, 0.08, &mut rng)));
-                (mesh, material.clone())
+                material.clone()
             };
             if let Some(shared) = shared.as_mut()
                 && shared.meshes.len() == box_index
@@ -477,5 +497,126 @@ pub fn spawn_with(
         gun,
         parts,
         material,
+        frame,
+        armed: guns,
     }
+}
+
+/// One drawn piece of a body: a box, a bone's kit parts, or an eye.
+enum Slot {
+    Box(Bone, Vec3, Paint),
+    /// A bone's kit parts: those that glow, or the rest.
+    Form(Bone, bool),
+    Glow(Bone, Vec3),
+}
+
+impl Slot {
+    fn bone(&self) -> Bone {
+        match self {
+            Slot::Box(b, ..) | Slot::Form(b, _) | Slot::Glow(b, _) => *b,
+        }
+    }
+
+    /// Its mesh, in the bone's frame around its center. `forms` caches the
+    /// look's kit parts.
+    fn mesh(&self, look: &Look, rng: &mut StdRng, forms: &mut Option<Vec<(Bone, Part)>>) -> Mesh {
+        match self {
+            Slot::Box(_, size, paint) => {
+                let color = match paint {
+                    Paint::Team => look.body,
+                    Paint::TeamDark => look.trim,
+                    Paint::Dark => Color::srgb(0.09, 0.09, 0.11),
+                    Paint::Boot | Paint::Glow => Color::srgb(0.04, 0.04, 0.05),
+                };
+                lowpoly::block(*size, color, 0.08, rng)
+            }
+            Slot::Glow(_, size) => Cuboid::from_size(*size).into(),
+            Slot::Form(bone, glows) => {
+                let all = forms.get_or_insert_with(|| look.kit().map_or_else(Vec::new, |k| k.0));
+                let mine: Vec<Part> = all
+                    .iter()
+                    .filter(|(b, p)| b == bone && (p.tag == GLOWS) == *glows)
+                    .map(|(_, p)| p.clone())
+                    .collect();
+                kit::merge(&mine, rng)
+            }
+        }
+    }
+}
+
+/// What a body of this look is drawn with, bone by bone, and where each
+/// piece's center is in its bone's frame.
+fn layout(look: &Look) -> Vec<(Slot, Vec3)> {
+    let mut plan = Vec::new();
+    let formed = look.kit();
+    for def in &SKELETON {
+        let bone = def.bone;
+        if let Some((parts, (eyes, spread, eye))) = &formed {
+            for glows in [false, true] {
+                if parts
+                    .iter()
+                    .any(|(b, p)| *b == bone && (p.tag == GLOWS) == glows)
+                {
+                    plan.push((Slot::Form(bone, glows), Vec3::ZERO));
+                }
+            }
+            if bone == Bone::Head {
+                for side in [-1.0, 1.0] {
+                    let at = Vec3::from(*eyes) + Vec3::X * spread / 2.0 * side;
+                    plan.push((Slot::Glow(bone, Vec3::new(*eye, *eye, 0.04)), at));
+                }
+            }
+        } else if !look.hide.contains(&bone) {
+            for b in def.boxes {
+                let (size, center) = (Vec3::from(b.size), Vec3::from(b.center));
+                if matches!(b.paint, Paint::Glow) && look.eyes == Eyes::Dots {
+                    for side in [-1.0, 1.0] {
+                        let dot = Vec3::new(0.065 * side, 0.01, 0.0);
+                        plan.push((Slot::Glow(bone, Vec3::new(0.06, 0.06, 0.04)), center + dot));
+                    }
+                } else if matches!(b.paint, Paint::Glow) {
+                    plan.push((Slot::Glow(bone, size), center));
+                } else {
+                    plan.push((Slot::Box(bone, size, b.paint), center));
+                }
+            }
+        }
+        for e in look.extras.iter().filter(|e| e.bone == bone) {
+            plan.push((
+                Slot::Box(bone, Vec3::from(e.size), e.paint),
+                Vec3::from(e.center),
+            ));
+        }
+    }
+    plan
+}
+
+/// A body of this look in a pose, as one mesh (its eyes in `look.glow`),
+/// standing at the origin facing -z: for looking at it closely.
+pub fn posed(look: &Look, seed: u64, pose: &super::anim::RigPose) -> Mesh {
+    let mut rng = StdRng::seed_from_u64(seed);
+    let mut forms = None;
+    let (frames, _) = pose.frames(Vec3::ZERO, 0.0);
+    let meshes = layout(look).into_iter().map(|(slot, center)| {
+        let mesh = match &slot {
+            Slot::Glow(_, size) => lowpoly::block(*size, look.glow, 0.0, &mut rng),
+            Slot::Form(_, true) => tint(slot.mesh(look, &mut rng, &mut forms), look.glow),
+            _ => slot.mesh(look, &mut rng, &mut forms),
+        };
+        let (pos, rot) = frames[slot.bone().index()];
+        mesh.transformed_by(Transform::from_translation(pos + rot * center).with_rotation(rot))
+    });
+    lowpoly::merge(meshes)
+}
+
+/// `mesh` all one color.
+fn tint(mut mesh: Mesh, color: Color) -> Mesh {
+    use bevy::mesh::VertexAttributeValues;
+    let c = color.to_linear().to_f32_array();
+    if let Some(VertexAttributeValues::Float32x4(colors)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
+    {
+        colors.iter_mut().for_each(|v| *v = c);
+    }
+    mesh
 }

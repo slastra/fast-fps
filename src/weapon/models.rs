@@ -1,12 +1,12 @@
-//! The kit weapon models are built from (guns, the knife, the grenade, the
-//! flintlock): boxes, tubes, balls and outlines drawn from the side and
-//! extruded. `armory.rs` has the models themselves.
+//! Gun models: the parts of each (from the shape kit, `kit.rs`), where its
+//! muzzle is and where it rests in the hands, and which parts move on their
+//! own (a slide, a bolt, a magazine). `armory.rs` has the models themselves.
 //!
 //! Model space is meters at full size, -Z forward, origin near the trigger.
 //! The same model is used for the first-person view model (scaled toward the
 //! eye), the gun other players see in your hands, the HUD icon and the
-//! picture on a card. A gun's parts are merged into one mesh (two, if
-//! something on it moves), so detail costs triangles, not entities.
+//! picture on a card. A gun's parts are merged into one mesh, plus one for
+//! each piece that moves, so detail costs triangles, not entities.
 
 use std::{marker::PhantomData, sync::LazyLock};
 
@@ -14,18 +14,10 @@ use bevy::{asset::uuid::Uuid, prelude::*};
 use rand::{SeedableRng, rngs::StdRng};
 
 use super::{WeaponKind, armory};
-use crate::lowpoly;
-
-#[derive(Clone)]
-enum Shape {
-    Box(Vec3),
-    /// Radius at the back and at the front, length along Z, flat sides.
-    Tube(f32, f32, f32, u32),
-    /// An outline from the side, as (z, y) points, and its width across.
-    Slab(Vec<Vec2>, f32),
-    /// Radii along x, y and z.
-    Ball(Vec3),
-}
+use crate::{
+    kit::{self, Part},
+    lowpoly,
+};
 
 /// A piece of a gun that moves on its own in the hands: the view model
 /// animates each about its pivot (`GunModel::pivots`).
@@ -53,84 +45,53 @@ pub enum Piece {
 }
 
 impl Piece {
+    const ALL: [Piece; 9] = [
+        Piece::Pump,
+        Piece::Slide,
+        Piece::Handle,
+        Piece::Bolt,
+        Piece::Mag,
+        Piece::Shell,
+        Piece::Cock,
+        Piece::Frizzen,
+        Piece::Ramrod,
+    ];
+
+    /// Its tag on a kit part (0 is none).
+    fn tag(self) -> u8 {
+        Self::ALL
+            .iter()
+            .position(|p| *p == self)
+            .map_or(0, |i| i as u8 + 1)
+    }
+
+    fn from_tag(tag: u8) -> Option<Piece> {
+        tag.checked_sub(1)
+            .and_then(|i| Self::ALL.get(i as usize).copied())
+    }
+
     /// Not part of the gun at rest, so left out of pictures and bodies.
     pub fn stowed(self) -> bool {
         self == Piece::Shell
     }
 }
 
-#[derive(Clone)]
-pub struct Part {
-    shape: Shape,
-    at: Vec3,
-    /// Turned about x (nose up or down), then about z (rolled).
-    tilt: f32,
-    roll: f32,
-    color: Color,
-    /// Moves on its own, if it does.
-    moves: Option<Piece>,
+/// Marking a gun's parts that move.
+pub trait Moves {
+    /// Moves with the pump.
+    fn pump(self) -> Self;
+    /// Moves as `piece`.
+    fn moves(self, piece: Piece) -> Self;
 }
 
-impl Part {
-    /// Moves with the pump.
-    pub fn pump(self) -> Self {
+impl Moves for Part {
+    fn pump(self) -> Self {
         self.moves(Piece::Pump)
     }
 
-    /// Moves as `piece`.
-    pub fn moves(mut self, piece: Piece) -> Self {
-        self.moves = Some(piece);
-        self
+    fn moves(self, piece: Piece) -> Self {
+        self.tagged(piece.tag())
     }
-
-    /// Moved sideways (x is the gun's right).
-    pub fn x(mut self, x: f32) -> Self {
-        self.at.x += x;
-        self
-    }
-
-    /// Rolled about the barrel's axis, radians.
-    pub fn roll(mut self, roll: f32) -> Self {
-        self.roll = roll;
-        self
-    }
-}
-
-fn part(shape: Shape, at: [f32; 3], tilt: f32, color: Color) -> Part {
-    Part {
-        shape,
-        at: Vec3::from(at),
-        tilt,
-        roll: 0.0,
-        color,
-        moves: None,
-    }
-}
-
-/// A box of `size` at `at`, tilted nose-up by `tilt` radians.
-pub fn b(size: [f32; 3], at: [f32; 3], tilt: f32, color: Color) -> Part {
-    part(Shape::Box(Vec3::from(size)), at, tilt, color)
-}
-
-/// A cylinder along the barrel's axis.
-pub fn c(radius: f32, length: f32, at: [f32; 3], color: Color) -> Part {
-    part(Shape::Tube(radius, radius, length, 8), at, 0.0, color)
-}
-
-/// A tube that tapers from `back` radius to `front` radius.
-pub fn t(back: f32, front: f32, length: f32, at: [f32; 3], color: Color) -> Part {
-    part(Shape::Tube(back, front, length, 8), at, 0.0, color)
-}
-
-/// An outline drawn from the side as (z, y) points, `width` across.
-pub fn s(width: f32, outline: &[(f32, f32)], color: Color) -> Part {
-    let outline = outline.iter().map(|&(z, y)| Vec2::new(z, y)).collect();
-    part(Shape::Slab(outline, width), [0.0; 3], 0.0, color)
-}
-
-/// A faceted ball with these radii along x, y and z.
-pub fn ball(radii: [f32; 3], at: [f32; 3], color: Color) -> Part {
-    part(Shape::Ball(Vec3::from(radii)), at, 0.0, color)
 }
 
 pub struct GunModel {
@@ -205,56 +166,13 @@ pub(super) fn store_meshes(mut meshes: ResMut<Assets<Mesh>>) {
     }
 }
 
-/// Faceted meshes for a gun, each face its own shade and the beveled edges
-/// lighter, as if worn.
+/// A gun's meshes: the body, and each piece that moves around its pivot.
 pub fn build(model: &GunModel, rng: &mut StdRng) -> Built {
     let mut body = Vec::new();
     let mut moving: Vec<(Piece, Vec<Mesh>)> = Vec::new();
     for part in &model.parts {
-        let edges = |mesh: Mesh, flat: fn(Vec3) -> bool, rng: &mut StdRng| {
-            lowpoly::facet_with(mesh, rng, |_, normal, rng| {
-                let mut c = lowpoly::shade(part.color, 0.1, rng);
-                if !flat(normal) {
-                    for v in &mut c[..3] {
-                        *v *= 1.22;
-                    }
-                }
-                c
-            })
-        };
-        let mesh = match &part.shape {
-            Shape::Box(size) => lowpoly::block(*size, part.color, 0.1, rng),
-            Shape::Tube(back, front, length, sides) => lowpoly::facet(
-                lowpoly::tube(*back, *front, *length, *sides),
-                part.color,
-                0.1,
-                rng,
-            ),
-            Shape::Slab(outline, width) => {
-                let bevel = (width * 0.12).clamp(0.0015, 0.006);
-                // Flat: the two sides, and the wall around the outline.
-                edges(
-                    lowpoly::slab(outline, *width, bevel),
-                    |n| n.x.abs() > 0.95 || n.x.abs() < 0.05,
-                    rng,
-                )
-            }
-            Shape::Ball(radii) => lowpoly::facet(
-                Sphere::new(1.0)
-                    .mesh()
-                    .ico(1)
-                    .expect("a small ball")
-                    .scaled_by(*radii),
-                part.color,
-                0.12,
-                rng,
-            ),
-        };
-        let placed = mesh
-            .transformed_by(Transform::from_translation(part.at).with_rotation(
-                Quat::from_rotation_z(part.roll) * Quat::from_rotation_x(part.tilt),
-            ));
-        match part.moves {
+        let placed = kit::mesh(part, rng);
+        match Piece::from_tag(part.tag) {
             Some(piece) => match moving.iter_mut().find(|(p, _)| *p == piece) {
                 Some((_, meshes)) => meshes.push(placed),
                 None => moving.push((piece, vec![placed])),

@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use super::protocol::Survival;
 use crate::{
     physics::Layer,
-    world::{Breach, breach},
+    world::{Breach, RAMPS, Ramp, breach},
 };
 
 /// One crack: where it is on the wall's inner face, which way is inward,
@@ -77,6 +77,43 @@ pub fn way_to(from: Vec2, to: Vec2) -> Vec2 {
     } else {
         best[0]
     }
+}
+
+/// Where to head for someone standing well above, on a platform or the
+/// keep's roof, from `from` (both collider centers, 0.9 m above the feet):
+/// the foot of the ramp that leads up there, then up it and off its top.
+/// None if `from` is already up at their height (or within a step of it,
+/// and not on the ramp), or if no ramp leads to where they are (a crate,
+/// say). Getting to the ramp's foot goes through a door as [`way_to`] does.
+pub fn climb(from: Vec3, to: Vec3) -> Option<Vec2> {
+    let flat = |v: Vec3| Vec2::new(v.x, v.z);
+    // The ramp up to their height whose top is nearest them.
+    let ramp = RAMPS
+        .iter()
+        .filter(|r| ((to.y - 0.9) - r.high.y).abs() < 1.5 && to.y - 0.9 > r.low.y + 1.0)
+        .min_by(|a, b| {
+            let d = |r: &Ramp| flat(r.high).distance(flat(to));
+            d(a).total_cmp(&d(b))
+        })?;
+    let (low, high) = (flat(ramp.low), flat(ramp.high));
+    let along = (high - low).normalize();
+    let length = low.distance(high);
+    let rel = flat(from) - low;
+    let t = rel.dot(along) / length;
+    let across = rel.perp_dot(along).abs();
+    // On the ramp, or at its foot lined up to go up: on up, and past the
+    // top, however close to their height it gets (turning off short of the
+    // top walks it off the side). Under its high end is not on it.
+    let surface = ramp.low.y + t.clamp(0.0, 1.0) * (ramp.high.y - ramp.low.y);
+    let on =
+        across < ramp.width / 2.0 - 0.2 && t > -0.15 && t < 1.0 && from.y - 0.9 > surface - 0.35;
+    if on {
+        return Some(high + along * 1.5);
+    }
+    if to.y - from.y < 1.0 {
+        return None;
+    }
+    Some(way_to(flat(from), low - along * 0.8))
 }
 
 /// In the order they open: the four beside the north and south doors first.
@@ -170,6 +207,41 @@ fn open_breaches(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn someone_up_a_platform_is_reached_by_its_ramp() {
+        // On the north-east platform (top 2.6 m), from the ground nearby.
+        let up = Vec3::new(24.0, 3.5, -24.0);
+        let foot = v(13.0 - 0.8, -24.0);
+        assert_eq!(climb(Vec3::new(8.0, 0.9, -15.0), up), Some(foot));
+        // At the foot, and halfway up: on up, past the top.
+        let top = v(20.5 + 1.5, -24.0);
+        assert_eq!(climb(Vec3::new(12.6, 0.9, -24.0), up), Some(top));
+        assert_eq!(climb(Vec3::new(16.75, 0.9 + 1.3, -24.0), up), Some(top));
+        // Near the top, within a step of their height: still on up.
+        assert_eq!(climb(Vec3::new(20.0, 0.9 + 2.45, -24.0), up), Some(top));
+        // Under the ramp's high end isn't on it: round to the foot.
+        assert_eq!(climb(Vec3::new(19.5, 0.9, -24.0), up), Some(foot));
+        // Up there already, or someone only a step up: no climbing.
+        assert_eq!(climb(Vec3::new(22.0, 3.5, -24.0), up), None);
+        assert_eq!(
+            climb(Vec3::new(8.0, 0.9, -15.0), Vec3::new(9.0, 1.3, -15.0)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_keep_roof_is_reached_from_outside_the_west_wall() {
+        let roof = Vec3::new(-3.0, 4.9 + 0.9, 2.0);
+        // From inside the keep: out by a door first.
+        let first = climb(Vec3::new(2.0, 0.9, 2.0), roof).unwrap();
+        assert!(DOORS.iter().any(|d| d[1] == first), "{first:?}");
+        // From the yard to the west: the ramp's foot.
+        assert_eq!(
+            climb(Vec3::new(-20.0, 0.9, 8.0), roof),
+            Some(v(-16.5 - 0.8, 0.0))
+        );
+    }
 
     #[test]
     fn leaving_the_keep_goes_by_a_door() {

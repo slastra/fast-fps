@@ -29,7 +29,7 @@ use bevy_replicon::prelude::*;
 use bevy_replicon_renet2::renet2::RenetServer;
 
 use crate::{
-    avatar::Ragdoll,
+    avatar::{DroppedGun, Ragdoll, Severed},
     console::{ConsoleAppExt, ConsoleCommand, Print, ScriptHold},
     net::{Downed, Dummy, Health, LocalId, LocalName, Player, Projectile, Score},
     player::{LocalPlayer, ViewSettings},
@@ -143,7 +143,7 @@ fn collect(
     hosting: bool,
     (local, name): (&LocalId, &LocalName),
     players: &Query<(&Player, &Health, &Score)>,
-    (ragdolls, decals, dummies_down): (usize, usize, usize),
+    (ragdolls, decals, dummies_down, dropped): (usize, usize, usize, usize),
     (grenades, explosions): (usize, &Explosions),
     arsenal: &Arsenal,
     (body, velocity, controller): (&Transform, &LinearVelocity, &CharacterControllerState),
@@ -175,6 +175,7 @@ fn collect(
     }
 
     probe.set("ragdolls", ragdolls);
+    probe.set("dropped_guns", dropped);
     probe.set("decals", decals);
     probe.set("dummies_down", dummies_down);
     probe.set("grenades", grenades);
@@ -210,10 +211,11 @@ fn probe(
     (state, server): (Res<State<ClientState>>, Option<Res<RenetServer>>),
     (local, name): (Res<LocalId>, Res<LocalName>),
     players: Query<(&Player, &Health, &Score)>,
-    (ragdolls, decals, dummies_down): (
-        Query<(), With<Ragdoll>>,
+    (ragdolls, decals, dummies_down, dropped): (
+        Query<(), (With<Ragdoll>, Without<Severed>)>,
         Query<(), With<Decal>>,
         Query<(), (With<Dummy>, With<Downed>)>,
+        Query<(), With<DroppedGun>>,
     ),
     arsenal: Res<Arsenal>,
     (grenades, explosions): (Query<(), With<Projectile>>, Res<Explosions>),
@@ -248,6 +250,7 @@ fn probe(
             ragdolls.iter().count(),
             decals.iter().count(),
             dummies_down.iter().count(),
+            dropped.iter().count(),
         ),
         (grenades.iter().count(), &explosions),
         &arsenal,

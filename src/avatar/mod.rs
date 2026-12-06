@@ -11,10 +11,11 @@
 pub mod anim;
 mod ik;
 pub mod mob;
+pub mod physique;
 mod ragdoll;
 pub mod rig;
 
-pub use ragdoll::Ragdoll;
+pub use ragdoll::{DroppedGun, Ragdoll, Severed};
 
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;

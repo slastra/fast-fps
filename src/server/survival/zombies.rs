@@ -16,15 +16,18 @@ use rand::Rng;
 
 use super::status::Status;
 use crate::{
-    config::{GRAVITY, SURVIVAL_MAX_ALIVE, SURVIVAL_SPAWN_SECS, SURVIVAL_ZOMBIE_STEP},
+    config::{
+        GRAVITY, SURVIVAL_ARMLESS_DAMAGE, SURVIVAL_MAX_ALIVE, SURVIVAL_ONE_ARM_DAMAGE,
+        SURVIVAL_SPAWN_SECS, SURVIVAL_ZOMBIE_STEP,
+    },
     net::{Dead, Health, Mob, Out, Player, PlayerName, Pose, to_all},
     physics::Layer,
     server::{
         combat::Hits,
-        players::{PlayerClient, hitbox},
+        players::{OwnHitbox, PlayerClient, hitbox, hitbox_shape},
     },
     survival::{
-        cracks::{CRACKS, entry, route_len, way_to, waypoint},
+        cracks::{CRACKS, climb, entry, route_len, way_to, waypoint},
         protocol::{BLOATER, BRUTE, CRAWLER, Fallen, Flash, LEAPER, RUNNER, WALKER},
     },
     weapon::WeaponKind,
@@ -36,6 +39,9 @@ const SIGHT: f32 = 18.0;
 const ARRIVE: f32 = 1.4;
 /// How quickly a zombie turns, radians a second.
 const TURN: f32 = 7.0;
+/// The steepest ground a zombie walks up: the up-component of its normal
+/// (0.6 is about 53 degrees; the ramps are under 25).
+const WALKABLE: f32 = 0.6;
 /// How long a swing takes, and when in it the blow lands.
 const SWING_SECS: f32 = 0.7;
 const SWING_LANDS: f32 = 0.3;
@@ -198,6 +204,53 @@ pub struct Zombie {
     pub stagger: f32,
     /// How fast it's falling, m/s down (0 on the ground).
     pub fall: f32,
+    /// What it would take to shoot off each limb (`limbs::LIMBS` order), or
+    /// nothing for a kind that keeps them; and those it has lost
+    /// (`Mob::LEGS` ...).
+    pub limbs: Option<[f32; 4]>,
+    pub lost: u8,
+    /// Its body's height against a 1.8 m person's (`Physique::scale`): its
+    /// limbs are found that much higher or lower (`limbs::limb_at`).
+    pub scale: f32,
+}
+
+impl Zombie {
+    /// What its blows do, as many arms as it has left.
+    pub fn damage(&self) -> f32 {
+        let k = kind(self.kind).damage;
+        match (self.lost & Mob::ARMS).count_ones() {
+            0 => k,
+            1 => k * SURVIVAL_ONE_ARM_DAMAGE,
+            _ => k * SURVIVAL_ARMLESS_DAMAGE,
+        }
+    }
+}
+
+/// The body of one of a kind's people (`survival::looks::variant`), for
+/// kinds that are people standing up.
+fn person(id: u8, variant: u8) -> Option<crate::avatar::physique::Physique> {
+    matches!(id, WALKER | RUNNER | BRUTE)
+        .then(|| crate::survival::looks::variant(id, variant).physique)
+}
+
+/// Standing, as tall as its body: a player's 1.8 m capsule stretched or
+/// squashed to `height`, the feet where they are.
+fn standing_hitbox(height: f32) -> Collider {
+    Collider::compound(vec![(
+        Vec3::Y * (height - 1.8) / 2.0,
+        Quat::IDENTITY,
+        Collider::capsule(0.38, height - 0.76),
+    )])
+}
+
+/// A body lying along the ground, head first: a crawler's, or a zombie's
+/// that lost a leg. Shoot low.
+pub fn crawling_hitbox() -> Collider {
+    Collider::compound(vec![(
+        Vec3::new(0.0, -0.62, -0.15),
+        Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        Collider::capsule(0.28, 0.8),
+    )])
 }
 
 /// Server-only: zombies waiting to come through the cracks this wave.
@@ -262,12 +315,15 @@ pub fn spawn(
     }));
     let inward = CRACKS[crack].inward;
     let yaw = (-inward.x).atan2(-inward.y);
-    spawn_zombie(&mut commands, id, spawner.wave, crack, 0, pos, yaw);
+    let body = rand::rng().random();
+    spawn_zombie(&mut commands, id, spawner.wave, crack, 0, pos, yaw, body);
 }
 
 /// A zombie of kind `id`, as tough as wave `wave` makes it, at `pos`,
 /// following crack `crack`'s route from point `next` (past the end: it goes
-/// for whoever is nearest).
+/// for whoever is nearest), with body `variant` of its kind's
+/// (`survival::looks::variant`).
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_zombie(
     commands: &mut Commands,
     id: u8,
@@ -276,25 +332,66 @@ pub fn spawn_zombie(
     next: usize,
     pos: Vec3,
     yaw: f32,
+    variant: u8,
 ) {
-    let mut zombie = commands.spawn(zombie(id, wave, crack, next, pos, yaw));
+    let mut zombie = commands.spawn(zombie(id, wave, crack, next, pos, yaw, variant));
+    match id {
+        // People of every height: hit as tall as they are, the head where
+        // this one's is.
+        WALKER | RUNNER | BRUTE => {
+            if let Some(body) = person(id, variant) {
+                zombie.insert((
+                    standing_hitbox(body.height),
+                    OwnHitbox {
+                        head_line: body.head_line(),
+                    },
+                ));
+            }
+        }
+        // Always crouched, ready to spring (1.1 m): hit as a crouching
+        // player is.
+        LEAPER => {
+            zombie.insert((hitbox_shape(true), OwnHitbox { head_line: 0.12 }));
+        }
+        // A belly 1.5 m across on squat legs, 1.3 m tall, its little head on
+        // top from 1.2 m.
+        BLOATER => {
+            zombie.insert((
+                Collider::compound(vec![(
+                    Vec3::new(0.0, -0.3, 0.0),
+                    Quat::IDENTITY,
+                    Collider::sphere(0.72),
+                )]),
+                OwnHitbox { head_line: 0.3 },
+            ));
+        }
+        _ => {}
+    }
     if id == CRAWLER {
-        // Lying along the ground, head first: shoot low.
-        zombie.insert(Collider::compound(vec![(
-            Vec3::new(0.0, -0.62, -0.15),
-            Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
-            Collider::capsule(0.28, 0.8),
-        )]));
+        zombie.insert(crawling_hitbox());
     }
 }
 
-fn zombie(id: u8, wave: u16, crack: usize, next: usize, pos: Vec3, yaw: f32) -> impl Bundle {
+fn zombie(
+    id: u8,
+    wave: u16,
+    crack: usize,
+    next: usize,
+    pos: Vec3,
+    yaw: f32,
+    variant: u8,
+) -> impl Bundle {
     let k = kind(id);
     let (health, speed) = scaled(k, wave);
     (
         Name::new(k.name),
         Replicated,
-        Mob { kind: id, flags: 0 },
+        Mob {
+            kind: id,
+            flags: 0,
+            lost: 0,
+            variant,
+        },
         PlayerName(k.name.into()),
         Health(health),
         Pose {
@@ -319,6 +416,9 @@ fn zombie(id: u8, wave: u16, crack: usize, next: usize, pos: Vec3, yaw: f32) -> 
             slam: None,
             stagger: 0.0,
             fall: 0.0,
+            limbs: super::limbs::limb_health(id, health),
+            lost: 0,
+            scale: person(id, variant).map_or(1.0, |p| p.scale()),
         },
         Status::default(),
     )
@@ -360,7 +460,10 @@ pub fn steer(
                 arrived || (d < SIGHT && can_see(&spatial, &walls, at, p.pos))
             })
             .min_by(|a, b| a.pos.distance(at).total_cmp(&b.pos.distance(at)));
+        // Up on a platform or the roof: by the ramp that leads there.
+        let climbing = seen.and_then(|p| climb(at, p.pos));
         let goal = match seen {
+            _ if let Some(climbing) = climbing => climbing,
             // In sight: straight for them. Otherwise by a door if the keep's
             // wall is between.
             Some(p) if !arrived || can_see(&spatial, &walls, at, p.pos) => flat(p.pos),
@@ -376,7 +479,10 @@ pub fn steer(
         }
 
         let reach = kind(zombie.kind).reach;
-        let close = seen.is_some_and(|p| flat(p.pos).distance(flat(at)) < reach * 0.9);
+        // Within reach, and not above or below it (where `attack` won't swing).
+        let close = seen.is_some_and(|p| {
+            flat(p.pos).distance(flat(at)) < reach * 0.9 && (p.pos.y - at.y).abs() < 1.4
+        });
         let mut speed = zombie.speed * status.speed_scale();
         if zombie.stagger > 0.0 {
             zombie.stagger -= dt;
@@ -394,10 +500,16 @@ pub fn steer(
         let mut next = at + Vec3::new(step.x, 0.0, step.y);
         // Where it would stand there. Nowhere (inside something taller than a
         // step, or off the map): it stays where it is.
-        let floor = ground(&spatial, &walls, next).or_else(|| {
+        let mut floor = ground(&spatial, &walls, next).or_else(|| {
             next = at;
             ground(&spatial, &walls, at)
         });
+        // Going up a ramp, it doesn't step off the side: it waits for room.
+        if climbing.is_some() && next != at && floor.is_none_or(|f| f < at.y - SURVIVAL_ZOMBIE_STEP)
+        {
+            next = at;
+            floor = ground(&spatial, &walls, at);
+        }
         match floor {
             Some(_) => (next.y, zombie.fall) = settle(at.y, floor, zombie.fall, dt),
             // Stuck in something where it stands: hold still rather than
@@ -418,7 +530,12 @@ pub fn steer(
             zombie.yaw += turn.clamp(-TURN * dt, TURN * dt);
         }
 
-        let mut flags = walking_flags(zombie.kind);
+        // Without a leg, it crawls.
+        let mut flags = if zombie.lost & Mob::LEGS != 0 {
+            Pose::CRAWL
+        } else {
+            walking_flags(zombie.kind)
+        };
         if zombie.swing.is_some() {
             flags |= Pose::SWING;
         }
@@ -453,7 +570,8 @@ pub(super) fn can_see(
 }
 
 /// Turn away from what's just ahead: three rays at knee height, straight
-/// on and 35 degrees to each side. Take the clear side nearer the goal.
+/// on and 35 degrees to each side. Take the clear side nearer the goal. A
+/// slope gentle enough to walk up (a ramp) isn't in the way.
 fn avoid_walls(spatial: &SpatialQuery, walls: &SpatialQueryFilter, at: Vec3, dir: Vec2) -> Vec2 {
     const LOOK: f32 = 1.3;
     let knee = at - Vec3::Y * 0.5;
@@ -461,7 +579,7 @@ fn avoid_walls(spatial: &SpatialQuery, walls: &SpatialQueryFilter, at: Vec3, dir
         Dir3::new(Vec3::new(d.x, 0.0, d.y))
             .ok()
             .and_then(|ray| spatial.cast_ray(knee, ray, LOOK, true, walls))
-            .is_some()
+            .is_some_and(|hit| hit.normal.y < WALKABLE)
     };
     if dir == Vec2::ZERO || !blocked(dir) {
         return dir;
@@ -476,10 +594,11 @@ fn avoid_walls(spatial: &SpatialQuery, walls: &SpatialQueryFilter, at: Vec3, dir
     }
 }
 
-/// A gentle push away from other zombies within arm's reach.
+/// A gentle push away from other zombies within arm's reach, and at about
+/// the same height (not one on a ramp above another).
 fn keep_apart(crowd: &[Vec3], at: Vec3) -> Vec2 {
     let mut push = Vec2::ZERO;
-    for other in crowd {
+    for other in crowd.iter().filter(|o| (o.y - at.y).abs() < 1.2) {
         let d = Vec2::new(at.x - other.x, at.z - other.z);
         let len = d.length();
         if len > 0.01 && len < 0.9 {
@@ -604,7 +723,7 @@ pub fn attack(
                     && t >= SWING_LANDS
                     && let Some((target, pos)) = in_reach(k.reach + 0.4)
                     && let Some(hurt) =
-                        hits.hurt(entity, target, k.damage, false, WeaponKind::Knife)
+                        hits.hurt(entity, target, zombie.damage(), false, WeaponKind::Knife)
                 {
                     hits.wounded(target, &hurt, pos - at, pos, WeaponKind::Knife);
                 }
@@ -712,6 +831,11 @@ mod tests {
         assert!(push.x < 0.0);
         assert_eq!(
             keep_apart(&[Vec3::new(5.0, 0.0, 0.0)], Vec3::ZERO),
+            Vec2::ZERO
+        );
+        // One on a ramp above another doesn't push it.
+        assert_eq!(
+            keep_apart(&[Vec3::new(0.5, 2.0, 0.0)], Vec3::ZERO),
             Vec2::ZERO
         );
     }

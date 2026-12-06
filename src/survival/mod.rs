@@ -13,20 +13,23 @@ mod art;
 pub mod cards;
 pub mod cracks;
 mod draft_ui;
+mod forms;
 mod hud;
-mod looks;
+pub mod looks;
 pub mod protocol;
 pub mod scene;
 mod sounds;
 
-use bevy::prelude::*;
+use avian3d::prelude::*;
+use bevy::{platform::collections::HashMap, prelude::*};
 use bevy_replicon::prelude::*;
 
 use crate::{
-    config::SURVIVAL_REVIVE_RANGE,
+    config::{SURVIVAL_REVIVE_RANGE, SURVIVAL_ZOMBIE_STEP},
     console::{ConsoleAppExt, ConsoleCommand, Print},
     debug::probe::Probe,
     net::{Dead, Health, LocalId, Mob, Out, Player, PlayerName, Pose, Score},
+    physics::Layer,
     player::{GameInput, MoveLimits},
     weapon::{Arsenal, MenuKeys},
 };
@@ -266,15 +269,52 @@ fn revive(
     }
 }
 
+/// How long each zombie has been off the ground, and the longest any has.
+#[derive(Default)]
+struct Hover {
+    secs: HashMap<Entity, f32>,
+    most: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn probe(
     me: Res<Me>,
     arsenal: Res<Arsenal>,
     local: Res<LocalId>,
     players: Query<(&Player, &Pose)>,
     mobs: Query<(&Pose, &Mob), Without<Dead>>,
+    zombies: Query<(Entity, &Pose), (With<Mob>, Without<Dead>)>,
+    severed: Query<(), With<crate::avatar::Severed>>,
     flashes: Res<scene::Flashes>,
+    spatial: SpatialQuery,
+    time: Res<Time>,
+    mut hover: Local<Hover>,
     mut probe: ResMut<Probe>,
 ) {
+    // Zombies standing on nothing, as they're drawn here: the longest any
+    // has gone with its feet more than a hand above the ground, not leaping.
+    // A fall from 6 m takes 0.65 s; walking on the air goes on and on.
+    let walls = SpatialQueryFilter::from_mask(Layer::World);
+    let dt = time.delta_secs();
+    let mut secs = HashMap::default();
+    for (entity, pose) in &zombies {
+        let feet = pose.pos - Vec3::Y * 0.9;
+        let from = feet + Vec3::Y * SURVIVAL_ZOMBIE_STEP;
+        let gap = spatial
+            .cast_ray(from, Dir3::NEG_Y, 80.0, true, &walls)
+            .map_or(80.0, |hit| hit.distance - SURVIVAL_ZOMBIE_STEP);
+        let off = !pose.has(Pose::AIR) && gap > 0.15;
+        let t = if off {
+            hover.secs.get(&entity).copied().unwrap_or(0.0) + dt
+        } else {
+            0.0
+        };
+        hover.most = hover.most.max(t);
+        secs.insert(entity, t);
+    }
+    hover.secs = secs;
+    probe.set("zombie_hover", format!("{:.2}", hover.most));
+
     let with = |flag: u8| mobs.iter().filter(|m| m.1.flags & flag != 0).count();
     probe.set("burning", with(protocol::BURNING));
     probe.set("chilled", with(protocol::CHILLED));
@@ -284,6 +324,12 @@ fn probe(
     probe.set("fires", flashes.fires);
     probe.set("heals", flashes.heals);
     probe.set("gases", flashes.gases);
+    // Limbs the living zombies have lost, and limbs lying about.
+    probe.set(
+        "lost_limbs",
+        mobs.iter().map(|m| m.1.lost.count_ones()).sum::<u32>(),
+    );
+    probe.set("severed", severed.iter().count());
     probe.set(
         "crawling",
         mobs.iter().filter(|m| m.0.has(Pose::CRAWL)).count(),

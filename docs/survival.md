@@ -16,12 +16,30 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
   more every other wave, up to all twelve. The four beside the north and south doors open
   first. A zombie that sees you (within 18 m, no wall between) comes straight for you; once
   inside the keep, they all come for whoever is nearest, by a door if the keep's wall is in
-  the way.
+  the way. Someone up on a platform or the keep's roof is reached by the ramp that leads
+  there (`climb` in `survival/cracks.rs`). Zombies step up what a person could, follow
+  ramps, and fall off anything higher.
 - **Kinds.** Each has its own two glowing dot eyes, so you can tell them apart at night,
-  and its own way of moving: walkers limp and list with an arm hanging, runners lean into a
-  sprint, brutes stomp. A hit rocks a zombie back and slows it for a moment (a brute hardly
+  and its own way of moving: walkers limp and list with an arm hanging, runners lunge in a
+  long stride with their arms flung out, brutes stomp, bloaters waddle on squat legs, and
+  leapers go about in a low, splayed crouch. Walkers, runners, brutes, crawlers and leapers
+  are people (`avatar/physique.rs`): each kind has eight bodies, men and women of its own
+  build in its own clothes (office wear, tracksuits, a brute's bulk, a crawler's rags), and
+  every zombie is one of them (`survival/looks.rs`). The bloater is modeled on its own
+  (`survival/forms.rs`, checked against its concept sheet with `fit`). Every zombie is hit
+  where it's drawn: a person's hitbox is as tall as they are (1.6 to 2 m), with the head
+  where theirs is, and the leaper (1.1 m crouched) and the bloater (1.3 m tall, 1.5 m
+  across) have their own. A hit rocks a zombie back and slows it for a moment (a brute hardly
   notices), and a headshot snaps its head back. The dead fall, settle, and after a while sink
-  into the ground.
+  into the ground. Effects tint a zombie's body: orange burning, blue chilled, pale ice
+  frozen.
+- **Limbs.** Walkers, runners and brutes can be shot apart (`server/survival/limbs.rs`). A hit
+  below the hips wears down that leg, and one out at the shoulder wears down that arm. A leg
+  goes after damage of 35% of the zombie's health (two Glock rounds on a walker), an arm
+  after 25% (one). Without a leg it drops and crawls on at 45% of its speed, hit low as a
+  crawler is; without an arm it hits for 60%, and with neither it only bites, for 30%.
+  Headshots and killing blows take nothing off. The limb falls where it came off and fades
+  like a ragdoll. The numbers are in `config.rs` (`SURVIVAL_LEG_HEALTH` and on).
 
   | Kind | From wave | Health | Speed | | Eyes |
   |---|---|---|---|---|---|
@@ -108,7 +126,7 @@ yet for whoever runs an online game):
 | Command | |
 |---|---|
 | `give_card <name>` | Take a card now, if it could be offered (`give_card Twin Belt`). |
-| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z]` | A zombie now, 6 m in front of you or at x z, going for the nearest player. |
+| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z] [body n]` | A zombie now, 6 m in front of you or at x z, going for the nearest player. `body 0` to `body 7` picks which of its kind's bodies, so a script that aims at one hits the same body every run. |
 | `next_wave` | End the breather now. |
 | `end_wave` | Clear the wave's zombies now. |
 | `offer <card>, <card>[, <card>]` | Offer these cards now (`offer Shotgun, Frost, Hair Trigger`). |
@@ -118,6 +136,9 @@ Probe values for scripts: `survival` (`none`, `breather`, `wave`, `over`), `wave
 `cards`, `card_names`, `owned`, `spare` (spare rounds for the gun in hand, -1 unlimited),
 `helping` (a downed teammate is in reach), `team_down`, `team_out`, `zombie_near` (meters),
 `burning`, `chilled`, `frozen`, `crawling`, `leaping`, `tells` (zombies crouched to leap),
+`lost_limbs` (limbs the living zombies have lost), `severed` (limbs lying about),
+`zombie_top` (the highest zombie's collider center; 0.9 on the ground), `zombie_hover`
+(the longest any zombie has gone with its feet off the ground, not leaping, in seconds),
 and `arcs`, `bursts`, `fires`, `heals`, `gases` (effects seen so far).
 
 ## Where it lives
@@ -126,8 +147,8 @@ The mode is contained: the rest of the game knows nothing of zombies or cards.
 
 | | |
 |---|---|
-| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, walking, attacking), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
-| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the routes, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's colors, parts, eyes and gait), `draft_ui.rs` (the cards), `art.rs` (card pictures drawn in code), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, auras, flashes, gas), `mod.rs` (keys, limits, probe) |
+| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, walking, attacking), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
+| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the routes, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait), `forms.rs` (the bloater's body), `draft_ui.rs` (the cards), `art.rs` (card pictures drawn in code), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
 | `src/config.rs` | `SURVIVAL_*`: wave size, breather lengths, drop rates, bleed-out, revive |
 
 It uses the core's general hooks, which any mode can: `Rules` (respawns, friendly fire,

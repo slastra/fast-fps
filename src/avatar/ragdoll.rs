@@ -14,7 +14,7 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 use rand::Rng;
 
-use super::rig::{AvatarRig, BONE_COUNT, JointKind, SKELETON};
+use super::rig::{ARM, AvatarRig, BONE_COUNT, Bone, JointKind, LEG, SKELETON};
 use crate::{
     config::{MAX_BODIES, MAX_RAGDOLLS, RAGDOLL_SECS, RAGDOLL_SETTLE_SECS},
     physics::Layer,
@@ -38,6 +38,31 @@ pub struct Ragdoll {
     /// Out of the simulation, lying still.
     settled: bool,
 }
+
+/// A limb that came off a living body (`Mob::lost`), fading away as a
+/// ragdoll does.
+#[derive(Component)]
+pub struct Severed;
+
+/// Let `body`, a limb fallen off someone, age and fade like a ragdoll.
+pub fn sever(commands: &mut Commands, list: &mut Ragdolls, body: Entity) {
+    let limb = commands
+        .spawn((
+            Severed,
+            Ragdoll {
+                bodies: vec![body],
+                joints: Vec::new(),
+                age: 0.0,
+                settled: false,
+            },
+        ))
+        .id();
+    list.0.push_back(limb);
+}
+
+/// A gun dropped by someone who died holding it.
+#[derive(Component)]
+pub struct DroppedGun;
 
 pub struct Death {
     /// World position and rotation of every joint at the moment of death.
@@ -89,9 +114,19 @@ pub fn spawn(commands: &mut Commands, list: &mut Ragdolls, rig: &AvatarRig, deat
             continue;
         }
         let (pos, rot) = frames[i];
+        // The player's box, sized to this skeleton: a limb to its bone's
+        // length, the rest to its height.
         let main = &def.boxes[0];
-        let size = Vec3::from(main.size);
-        let center = Vec3::from(main.center);
+        let (mut size, mut center) = (Vec3::from(main.size), Vec3::from(main.center));
+        let k = match def.bone {
+            Bone::UpperArmL | Bone::UpperArmR => rig.frame.arm.0 / ARM.0,
+            Bone::ForearmL | Bone::ForearmR => rig.frame.arm.1 / ARM.1,
+            Bone::ThighL | Bone::ThighR => rig.frame.leg.0 / LEG.0,
+            Bone::ShinL | Bone::ShinR => rig.frame.leg.1 / LEG.1,
+            _ => rig.frame.offset(Bone::Head).y / Bone::Head.offset().y,
+        };
+        size.y *= k;
+        center.y *= k;
 
         // The part nearest the wound takes the full hit.
         let reach = (pos + rot * center).distance(death.point);
@@ -140,7 +175,10 @@ pub fn spawn(commands: &mut Commands, list: &mut Ragdolls, rig: &AvatarRig, deat
         if parent == Entity::PLACEHOLDER {
             continue;
         }
-        let anchor = Vec3::from(def.offset);
+        // Where the joint is in the parent's frame, as posed (the skeleton's
+        // own sizes, whatever they are).
+        let (parent_pos, parent_rot) = frames[def.parent.map_or(0, Bone::index)];
+        let anchor = parent_rot.inverse() * (pos - parent_pos);
         let joint = match def.joint {
             JointKind::Root => continue,
             JointKind::Ball { swing, twist } => commands
@@ -163,8 +201,8 @@ pub fn spawn(commands: &mut Commands, list: &mut Ragdolls, rig: &AvatarRig, deat
         joints.push(joint);
     }
 
-    // The gun falls on its own.
-    {
+    // The gun falls on its own, if it had one.
+    if rig.armed {
         let (gun_pos, gun_rot) = death.gun;
         let material = MeshMaterial3d(rig.material.clone());
         let spin = Vec3::new(
@@ -176,6 +214,7 @@ pub fn spawn(commands: &mut Commands, list: &mut Ragdolls, rig: &AvatarRig, deat
         let dropped = commands
             .spawn((
                 Name::new("Dropped gun"),
+                DroppedGun,
                 RigidBody::Dynamic,
                 Transform::from_translation(gun_pos).with_rotation(gun_rot),
                 Visibility::default(),

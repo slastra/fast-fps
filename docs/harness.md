@@ -116,6 +116,9 @@ How scripts run:
 | `state [KEY …]` | Print values (all of them with no keys). Handy while writing a script. |
 | `wait SECS` | Pause for that much game time. |
 | `screenshot NAME` | Save `NAME.png` into the results folder. |
+| `fit ZOMBIE [VIEW …] [POSE] [PHASE]` | Score a zombie's outline (body 0 of a kind that's people) against its concept sheet: `fit_front` and so on in the probe, `fit_height` (meters), and `fit_ZOMBIE.png` (yellow both, red sheet only, green model only) in the results folder. See `src/debug/fit.rs`. |
+| `inspect male\|female [VIEW] [POSE] [PHASE] [FIELD VALUE …]` | A body from `src/avatar/physique.rs` filling the screen, with any of its numbers changed (`inspect female three walk 0.25 weight 0.8 bust 0.9`). `inspect ZOMBIE` shows a kind's body 0; `inspect off` puts it away. |
+| `gait ZOMBIE [FIELD VALUE …]` | Change how a kind carries itself (`lean 0.4 squat 0.2`) until the game restarts, to try values with `fit` after each. The winners go in `src/survival/looks.rs`. |
 | `tp X Y Z` | Teleport yourself. Y is your body's center; standing on flat ground is 0.9. |
 | `look YAW PITCH` | Set view angles in degrees. Yaw 0 looks toward -Z, 90 toward -X. Pitch up is positive. |
 | `spin DEG_PER_SEC` | Turn steadily, for motion artifacts. `spin 0` stops. |
@@ -146,7 +149,8 @@ allows a tiny rounding error); anything else compares as text, ignoring case, wi
 | `spread` | your accuracy cone in degrees; bigger is less accurate |
 | `x`, `y`, `z`, `speed` | your body's position and horizontal speed |
 | `grounded`, `crouching` | `1` or `0` |
-| `ragdolls` | corpses in the world, including ones fading out |
+| `ragdolls` | corpses in the world, including ones fading out (not severed limbs) |
+| `dropped_guns` | guns dropped by the dead; zombies carry none, so they drop none |
 | `decals` | bullet holes in the world |
 | `dummies_down` | practice dummies currently knocked over |
 | `grenades` | grenades in flight |

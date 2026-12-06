@@ -519,6 +519,21 @@ pub struct Mob {
     /// What the mode wants shown on it (burning, frozen, ...); the mode's
     /// client code reads it.
     pub flags: u8,
+    /// The limbs it has lost (`Mob::ARM_L` and so on): they come off its
+    /// body (`avatar/mob.rs`).
+    pub lost: u8,
+    /// Which of its kind's bodies it has (`mob::VARIANTS`), rolled by the
+    /// server so everyone sees the same one.
+    pub variant: u8,
+}
+
+impl Mob {
+    pub const ARM_L: u8 = 1;
+    pub const ARM_R: u8 = 2;
+    pub const LEG_L: u8 = 4;
+    pub const LEG_R: u8 = 8;
+    pub const ARMS: u8 = Self::ARM_L | Self::ARM_R;
+    pub const LEGS: u8 = Self::LEG_L | Self::LEG_R;
 }
 
 /// A mob that was killed. It stays a moment so its ragdoll can be made from

@@ -34,7 +34,8 @@ src/
   survival/      Co-op survival (`mode survival`), shared and as you see it.
     cards.rs       The card table, and what a hand of cards adds up to.
     cracks.rs      The cracks (opened breaches in the wall), routes to the keep, its doors.
-    looks.rs       Each kind of zombie: colors, extra or missing parts, dot eyes.
+    looks.rs       Each kind of zombie: its eight bodies, dot eyes, gait.
+    forms.rs       The bloater's body, modeled part by part.
     sounds.rs      Groans, the leaper's screech, the horn and gong, breaking stone, and more.
     protocol.rs    Survival's wire types.
     hud.rs         The tracker, the wave banner, teammates, being down, the revive prompt,
@@ -43,7 +44,8 @@ src/
     art.rs         Card pictures drawn in code: ammo rounds, an ammo box, a medkit.
     scene.rs       Broken breaches, pickups, burning and frozen zombies, arcs, bursts, gas.
     mod.rs         Card keys, revive key, movement limits while down, probe values.
-  lowpoly.rs     The shape kit: beveled blocks, crates, barrels, rocks, pines, grass.
+  lowpoly.rs     The shape kit: beveled blocks, crates, barrels, rocks, pines, grass, lofts.
+  kit.rs         Parts for bodies and guns built from those shapes.
 
   console/       The drop-down console. The whole user interface.
     mod.rs         Commands, the registry, typing, `help`.
@@ -96,8 +98,11 @@ src/
     rig.rs         The skeleton: eleven bones and their boxes.
     ik.rs          Two-bone inverse kinematics.
     anim.rs        Turns "moving at this speed, crouched, aiming up" into a pose.
-    ragdoll.rs     Physics corpses.
-    mob.rs         Bodies for a mode's enemies (`Mob`), one shared set of meshes per kind.
+    physique.rs    People's bodies from a handful of numbers (height, head, shoulders,
+                   bust, waist, hips, weight, limbs, hair): a male and a female form.
+    ragdoll.rs     Physics corpses, and limbs that have come off.
+    mob.rs         Bodies for a mode's enemies (`Mob`): up to eight per kind, each a
+                   shared set of meshes; limbs a mob has lost fall off.
 
   world/         The map.
     arena.rs       The layout. Edit this to change the map.
@@ -112,7 +117,7 @@ src/
     panels.rs      Health, weapon and ammo, slots, status, scoreboard.
     feed.rs        The kill feed.
   sound/         Sound effects, embedded from assets/sounds/.
-  debug/         Commands for testing: screenshot, tp, look, r_* switches, and the probe
+  debug/         Commands for testing: screenshot, tp, look, r_* switches, the probe, and fit
                  (state / assert / wait_until).
 
 lobby/           The online lobby: a small program of its own, no Bevy. Lists games,

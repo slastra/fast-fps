@@ -27,3 +27,10 @@ tests/harness/survival_coop_host.cfg tests/harness/survival_coop_client.cfg
 tests/harness/survival_kinds.cfg
 tests/harness/handling.cfg
 tests/harness/survival_fall.cfg
+# Every zombie's outline against its concept sheet: a floor under each view.
+tests/harness/fit.cfg
+# Zombies walk up ramps to someone on a platform or the roof, and keep their feet down.
+-t 150 tests/harness/survival_ramp.cfg
+-t 150 tests/harness/survival_ground.cfg
+# Zombies lose legs and arms to gunfire, and crawl on without a leg.
+tests/harness/survival_limbs.cfg
