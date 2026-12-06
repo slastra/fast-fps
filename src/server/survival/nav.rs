@@ -313,6 +313,36 @@ impl NavGrid {
         best.filter(|(d, _)| *d < 1.6).map(|(_, n)| n)
     }
 
+    /// `point` moved `side` meters to the right of the way from `feet` to
+    /// it, as far as there's ground to stand on at its level all the way
+    /// across (a crowd walks abreast, but not off a ramp or into a wall).
+    pub fn beside(&self, feet: Vec3, point: Vec3, side: f32) -> Vec3 {
+        let way = Vec2::new(point.x - feet.x, point.z - feet.z).normalize_or_zero();
+        let right = Vec2::new(-way.y, way.x);
+        let steps = (side.abs() / (CELL * 0.5)).ceil() as i32;
+        let mut best = point;
+        for k in 1..=steps {
+            let off = right * side * k as f32 / steps as f32;
+            let at = Vec3::new(point.x + off.x, point.y, point.z + off.y);
+            if !self.stands(at) {
+                break;
+            }
+            best = at;
+        }
+        best
+    }
+
+    /// Somewhere to stand right at `feet`: in its own column, within a
+    /// small step of its height.
+    pub fn stands(&self, feet: Vec3) -> bool {
+        let rel = (Vec2::new(feet.x, feet.z) - self.min) / CELL;
+        self.column(rel.x.floor() as i32, rel.y.floor() as i32)
+            .is_some_and(|col| {
+                self.column_nodes(col)
+                    .any(|n| (self.nodes[n as usize].y - feet.y).abs() <= STEP)
+            })
+    }
+
     /// Every node's distance to `goal`, walking only through the openings
     /// in `open` (a bit per crack).
     pub fn field(&self, goal: u32, open: u16) -> Field {

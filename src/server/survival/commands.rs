@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use super::{
     RunClock, draft,
     loadout::Vigor,
-    zombies::{Mind, Spawner, Zombie, spawn_zombie},
+    zombies::{FixedWave, Mind, Spawner, Zombie, spawn_zombie},
 };
 use crate::server::noise::{Noise, NoiseKind};
 use crate::{
@@ -30,7 +30,12 @@ pub(super) fn plugin(app: &mut App) {
     .console_command(
         "zombie",
         "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>] [calm]",
-        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random), calm makes it head for the keep and go by what it sees and hears instead",
+        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random), calm makes it head for the keep and go by what it sees and hears instead. It walks straight, at its kind's pace, unlike the weaving horde",
+    )
+    .console_command(
+        "wave_size",
+        "<n|off> [steady]",
+        "survival: every wave from the next brings n zombies, whoever is playing (host); off for the usual. steady: they walk straight, at their kind's pace, and come through 1.1 s apart, for scripts that shoot them down their way",
     )
     .console_command(
         "show_nav",
@@ -108,6 +113,7 @@ pub fn test_commands(
     mut print: MessageWriter<Print>,
     mut noise: MessageWriter<Noise>,
     mut show_nav: ResMut<super::nav::ShowNav>,
+    mut fixed: ResMut<FixedWave>,
     mut commands: Commands,
 ) {
     for cmd in cmds.read() {
@@ -128,6 +134,21 @@ pub fn test_commands(
                 }
             }
             "show_nav" => show_nav.0 = !show_nav.0,
+            "wave_size" => match cmd.args.first().map(String::as_str) {
+                Some("off") => *fixed = FixedWave::default(),
+                Some(n) => match n.parse::<u16>() {
+                    Ok(n) if n > 0 => {
+                        fixed.size = Some(n);
+                        fixed.steady = cmd.args.iter().any(|a| a == "steady");
+                    }
+                    _ => {
+                        print.write(Print::error("wave_size needs a number above 0, or off"));
+                    }
+                },
+                None => {
+                    print.write(Print::error("wave_size needs a number, or off"));
+                }
+            },
             "noise" => {
                 let num = |i: usize| cmd.args.get(i).and_then(|a| a.parse::<f32>().ok());
                 match (num(0), num(1)) {
@@ -209,7 +230,7 @@ pub fn test_commands(
                 } else {
                     Mind::Frenzy
                 };
-                spawn_zombie(&mut commands, id, wave, 0, mind, at, yaw, body);
+                spawn_zombie(&mut commands, id, wave, 0, mind, at, yaw, body, true);
             }
             _ => {}
         }

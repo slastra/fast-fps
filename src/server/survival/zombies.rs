@@ -24,9 +24,10 @@ use super::{
 };
 use crate::{
     config::{
-        GRAVITY, NOISE_ALERT, SURVIVAL_ARMLESS_DAMAGE, SURVIVAL_DRIFT_SPEED, SURVIVAL_LOOK_SECS,
-        SURVIVAL_LOSE_SECS, SURVIVAL_MAX_ALIVE, SURVIVAL_ONE_ARM_DAMAGE, SURVIVAL_QUIET_SECS,
-        SURVIVAL_SPAWN_SECS, SURVIVAL_ZOMBIE_STEP,
+        GRAVITY, NOISE_ALERT, SURVIVAL_ARMLESS_DAMAGE, SURVIVAL_DRIFT_SPEED, SURVIVAL_HORDE_HEALTH,
+        SURVIVAL_LANE, SURVIVAL_LOOK_SECS, SURVIVAL_LOSE_SECS, SURVIVAL_MAX_ALIVE,
+        SURVIVAL_ONE_ARM_DAMAGE, SURVIVAL_PACE_SPREAD, SURVIVAL_QUIET_SECS, SURVIVAL_SPAWN_SECS,
+        SURVIVAL_ZOMBIE_STEP,
     },
     net::{Dead, Health, Mob, Out, Player, PlayerName, Pose, to_all},
     physics::Layer,
@@ -41,6 +42,9 @@ use crate::{
     },
     weapon::WeaponKind,
 };
+
+/// How far a zombie weaves either side of its way as it walks (radians).
+const SWAY: f32 = 0.17;
 
 /// How far a zombie sees a player (when the walls don't hide them).
 const SIGHT: f32 = 18.0;
@@ -102,7 +106,7 @@ pub const KINDS: [Kind; 6] = [
         reach: 1.6,
         cooldown: 1.8,
     },
-    // Low and quick, in packs (`fill_wave`).
+    // Low and quick.
     Kind {
         id: CRAWLER,
         name: "Crawler",
@@ -157,8 +161,6 @@ const MIX: [(u8, u16, f32); 5] = [
     (LEAPER, 8, 0.08),
     (BRUTE, 10, 0.08),
 ];
-/// Crawlers come this many at a time.
-const PACK: usize = 4;
 
 /// Which kind wave `n` sends next.
 pub fn pick_kind(n: u16, rng: &mut impl Rng) -> u8 {
@@ -174,25 +176,107 @@ pub fn pick_kind(n: u16, rng: &mut impl Rng) -> u8 {
     WALKER
 }
 
-/// Wave `n`'s zombies, last to come first: `size` of them, crawlers in
-/// packs that come through together.
+/// Wave `n`'s zombies, last to come first: `size` of them, each kind
+/// spread evenly through the wave, so two of a kind come one after the
+/// other only where there are too many of it to keep apart.
 pub fn fill_wave(n: u16, size: usize, rng: &mut impl Rng) -> Vec<u8> {
-    let mut queue = Vec::with_capacity(size);
-    while queue.len() < size {
+    let mut counts: Vec<(u8, usize)> = Vec::new();
+    for _ in 0..size {
         let id = pick_kind(n, rng);
-        let count = if id == CRAWLER { PACK } else { 1 };
-        for _ in 0..count.min(size - queue.len()) {
+        match counts.iter_mut().find(|c| c.0 == id) {
+            Some(c) => c.1 += 1,
+            None => counts.push((id, 1)),
+        }
+    }
+    counts.sort_by_key(|c| std::cmp::Reverse(c.1));
+    let Some(&(most, many)) = counts.first() else {
+        return Vec::new();
+    };
+    if many * 2 < size {
+        return interleave(&counts, rng);
+    }
+    // Half or more of one kind: the others in order, and that kind shared
+    // out as evenly as it goes into the gaps between them.
+    let rest = interleave(&counts[1..], rng);
+    let gaps = rest.len() + 1;
+    let mut share = vec![many / gaps; gaps];
+    let mut spare: Vec<usize> = (0..gaps).collect();
+    for _ in 0..many % gaps {
+        let k = rng.random_range(0..spare.len());
+        share[spare.swap_remove(k)] += 1;
+    }
+    let mut queue = Vec::with_capacity(size);
+    for (gap, &n) in share.iter().enumerate() {
+        queue.extend(std::iter::repeat_n(most, n));
+        if let Some(&id) = rest.get(gap) {
             queue.push(id);
         }
     }
     queue
 }
 
-/// Health grows 8% a wave, speed 2% a wave (up to a third more).
+/// Kinds and how many of each (none more than half), in an order with no
+/// two of a kind together: each next at random, by how many of it are
+/// left, but never the last one's kind, and a kind with half of what's
+/// left right away (or it couldn't be kept apart).
+fn interleave(counts: &[(u8, usize)], rng: &mut impl Rng) -> Vec<u8> {
+    let mut left = counts.to_vec();
+    let total: usize = left.iter().map(|c| c.1).sum();
+    let mut queue: Vec<u8> = Vec::with_capacity(total);
+    for remaining in (1..=total).rev() {
+        let last = queue.last().copied();
+        let open = |c: &(u8, usize)| c.1 > 0 && Some(c.0) != last;
+        let pick = match left.iter().position(|c| open(c) && c.1 * 2 >= remaining) {
+            Some(i) => i,
+            None => {
+                let weight: usize = left.iter().filter(|c| open(c)).map(|c| c.1).sum();
+                if weight == 0 {
+                    // Only the last one's kind is left: it can't be helped.
+                    left.iter().position(|c| c.1 > 0).unwrap_or(0)
+                } else {
+                    let mut roll = rng.random_range(0..weight);
+                    left.iter()
+                        .position(|c| {
+                            if !open(c) {
+                                return false;
+                            }
+                            if roll < c.1 {
+                                return true;
+                            }
+                            roll -= c.1;
+                            false
+                        })
+                        .unwrap_or(0)
+                }
+            }
+        };
+        left[pick].1 -= 1;
+        queue.push(left[pick].0);
+    }
+    queue
+}
+
+/// How many there are of the commonest kind in `queue`.
+#[cfg(test)]
+fn most_of_a_kind(queue: &[u8]) -> usize {
+    (0..8u8)
+        .map(|k| queue.iter().filter(|&&q| q == k).count())
+        .max()
+        .unwrap_or(0)
+}
+
+/// The fewest pairs of a kind side by side that `queue`'s kinds allow.
+#[cfg(test)]
+fn fewest_pairs(queue: &[u8]) -> usize {
+    (2 * most_of_a_kind(queue)).saturating_sub(queue.len() + 1)
+}
+
+/// Health grows 8% a wave, speed 2% a wave (up to a third more). Every
+/// kind has [`SURVIVAL_HORDE_HEALTH`] of its table health.
 pub fn scaled(k: &Kind, wave: u16) -> (f32, f32) {
     let w = wave.saturating_sub(1) as f32;
     (
-        k.health * 1.08f32.powf(w),
+        k.health * SURVIVAL_HORDE_HEALTH * 1.08f32.powf(w),
         k.speed * (1.0 + 0.02 * w).min(1.33),
     )
 }
@@ -250,6 +334,11 @@ pub struct Zombie {
     pub detour: f32,
     /// Where it's walking to this frame, on the ground (for `show_nav`).
     pub heading: Vec3,
+    /// Its own ways, so a crowd isn't in step (and it has its own pace,
+    /// in `speed`): how far to one side of the way it keeps (-1 to 1, of
+    /// [`SURVIVAL_LANE`]), and the phase and rate of its weaving.
+    pub lane: f32,
+    pub sway: (f32, f32),
     pub speed: f32,
     pub yaw: f32,
     /// Seconds until it can swing again, and how far into a swing it is.
@@ -352,6 +441,25 @@ impl Zombie {
     }
 }
 
+/// A crack by weight, other than those in `avoid` when there's another
+/// open. `weights` isn't empty.
+fn pick_crack(weights: &[(usize, f32)], avoid: &[Option<usize>], rng: &mut impl Rng) -> usize {
+    let mut pool: Vec<(usize, f32)> = weights.to_vec();
+    for a in avoid.iter().flatten() {
+        if pool.len() > 1 {
+            pool.retain(|w| w.0 != *a);
+        }
+    }
+    let total: f32 = pool.iter().map(|w| w.1).sum();
+    let mut roll = rng.random::<f32>() * total;
+    pool.iter()
+        .find(|w| {
+            roll -= w.1;
+            roll <= 0.0
+        })
+        .map_or(pool[0].0, |w| w.0)
+}
+
 /// The body of one of a kind's people (`survival::looks::variant`), for
 /// kinds that are people standing up.
 fn person(id: u8, variant: u8) -> Option<crate::avatar::physique::Physique> {
@@ -379,6 +487,20 @@ pub fn crawling_hitbox() -> Collider {
     )])
 }
 
+/// Server-only, for test scripts (`wave_size`): every wave this many
+/// zombies, whoever is playing, instead of the usual number; and whether
+/// they walk straight down their ways, at their kind's pace, coming
+/// through the cracks [`STEADY_SPAWN_SECS`] apart.
+#[derive(Resource, Default)]
+pub struct FixedWave {
+    pub size: Option<u16>,
+    pub steady: bool,
+}
+
+/// Seconds between steady zombies coming through the cracks: far enough
+/// apart for a script to shoot each down in turn.
+const STEADY_SPAWN_SECS: f32 = 1.1;
+
 /// Server-only: zombies waiting to come through the cracks this wave.
 #[derive(Resource, Default)]
 pub struct Spawner {
@@ -388,13 +510,16 @@ pub struct Spawner {
     /// Open cracks, and how often each is chosen (the Barricade perk lowers
     /// the one nearest whoever has it).
     pub weights: Vec<(usize, f32)>,
-    /// The crack a pack of crawlers is coming through.
-    pub pack: Option<usize>,
+    /// The crack the last zombie came through, and the last each kind did
+    /// (by kind id), so the next comes from somewhere else.
+    pub last: Option<usize>,
+    pub last_of: [Option<usize>; 8],
 }
 
 /// Bring the next queued zombie through a crack, when there's room.
 pub fn spawn(
     time: Res<Time>,
+    fixed: Res<FixedWave>,
     mut spawner: ResMut<Spawner>,
     alive: Query<(), (With<Zombie>, Without<Dead>)>,
     mut flash: MessageWriter<ToClients<Flash>>,
@@ -408,31 +533,20 @@ pub fn spawn(
     {
         return;
     }
-    spawner.timer = SURVIVAL_SPAWN_SECS;
-    let mut rng = rand::rng();
-    let total: f32 = spawner.weights.iter().map(|w| w.1).sum();
-    let mut roll = rng.random::<f32>() * total;
-    let crack = spawner
-        .weights
-        .iter()
-        .find(|w| {
-            roll -= w.1;
-            roll <= 0.0
-        })
-        .map_or(spawner.weights[0].0, |w| w.0);
+    spawner.timer = if fixed.steady {
+        STEADY_SPAWN_SECS
+    } else {
+        SURVIVAL_SPAWN_SECS
+    };
     let Some(id) = spawner.queue.pop() else {
         return;
     };
-    // A pack comes through one crack, close together.
-    let crack = if id == CRAWLER {
-        *spawner.pack.get_or_insert(crack)
-    } else {
-        crack
-    };
-    if id == CRAWLER && spawner.queue.last() == Some(&CRAWLER) {
-        spawner.timer = 0.3;
-    } else {
-        spawner.pack = None;
+    let mut rng = rand::rng();
+    let kind_last = spawner.last_of.get(id as usize).copied().flatten();
+    let crack = pick_crack(&spawner.weights, &[spawner.last, kind_last], &mut rng);
+    spawner.last = Some(crack);
+    if let Some(slot) = spawner.last_of.get_mut(id as usize) {
+        *slot = Some(crack);
     }
     let pos = entry(crack);
     let hole = CRACKS[crack].at;
@@ -451,12 +565,14 @@ pub fn spawn(
         pos,
         yaw,
         body,
+        fixed.steady,
     );
 }
 
 /// A zombie of kind `id`, as tough as wave `wave` makes it, at `pos`, come
 /// through crack `crack` and thinking `mind`, with body `variant` of its
-/// kind's (`survival::looks::variant`).
+/// kind's (`survival::looks::variant`). A `steady` one walks at its kind's
+/// pace, straight down its way (for test scripts that aim along it).
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_zombie(
     commands: &mut Commands,
@@ -467,8 +583,9 @@ pub fn spawn_zombie(
     pos: Vec3,
     yaw: f32,
     variant: u8,
+    steady: bool,
 ) {
-    let mut zombie = commands.spawn(zombie(id, wave, crack, mind, pos, yaw, variant));
+    let mut zombie = commands.spawn(zombie(id, wave, crack, mind, pos, yaw, variant, steady));
     match id {
         // People of every height: hit as tall as they are, the head where
         // this one's is.
@@ -506,6 +623,7 @@ pub fn spawn_zombie(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn zombie(
     id: u8,
     wave: u16,
@@ -514,9 +632,24 @@ fn zombie(
     pos: Vec3,
     yaw: f32,
     variant: u8,
+    steady: bool,
 ) -> impl Bundle {
     let k = kind(id);
     let (health, speed) = scaled(k, wave);
+    let mut rng = rand::rng();
+    let (pace, lane, sway) = if steady {
+        (1.0, 0.0, (0.0, 0.0))
+    } else {
+        (
+            1.0 + rng.random_range(-SURVIVAL_PACE_SPREAD..=SURVIVAL_PACE_SPREAD),
+            rng.random_range(-1.0f32..=1.0),
+            (
+                rng.random_range(0.0..std::f32::consts::TAU),
+                rng.random_range(0.6f32..1.4),
+            ),
+        )
+    };
+    let speed = speed * pace;
     (
         Name::new(k.name),
         Replicated,
@@ -545,6 +678,8 @@ fn zombie(
             stuck_for: 0.0,
             detour: 0.0,
             heading: pos,
+            lane,
+            sway,
             speed,
             yaw,
             cooldown: 0.0,
@@ -611,7 +746,8 @@ pub fn steer(
         })
         .collect();
     let prey_at = |e: Entity| prey.iter().find(|p| p.entity == e).map(|p| p.pos);
-    let crowd: Vec<Vec3> = zombies.iter().map(|z| z.2.pos).collect();
+    let crowd: Vec<(Vec3, u8)> = zombies.iter().map(|z| (z.2.pos, z.1.kind)).collect();
+    let now = time.elapsed_secs();
     let walls = SpatialQueryFilter::from_mask(Layer::World);
     let flat = |v: Vec3| Vec2::new(v.x, v.z);
     wanted.0.clear();
@@ -695,7 +831,12 @@ pub fn steer(
             aim => aim,
         };
         let goal = match aim {
-            Aim::At(p, _) => Some(flat(p)),
+            // Fanned out while far, closing in on them near.
+            Aim::At(p, _) => {
+                let to = flat(p) - flat(at);
+                let fan = ((to.length() - 4.0) / 6.0).clamp(0.0, 1.0);
+                Some(flat(p) + to.normalize_or_zero().perp() * lane(&zombie) * fan)
+            }
             Aim::Via(goal, feet) => {
                 want(goal, feet);
                 let near = flat(feet).distance(flat(at)) < 2.0 && (feet.y + 0.9 - at.y).abs() < 1.0;
@@ -707,6 +848,10 @@ pub fn steer(
                     Some((p, drop)) if !near => {
                         drops = drop;
                         on_path = true;
+                        let p = match grid.as_ref() {
+                            Some(g) if !drop => g.beside(at - Vec3::Y * 0.9, p, lane(&zombie)),
+                            _ => p,
+                        };
                         Some(flat(p))
                     }
                     _ => Some(flat(feet)),
@@ -736,11 +881,16 @@ pub fn steer(
         zombie.heading = Vec3::new(goal.x, at.y - 0.9, goal.y);
         let mut dir = (goal - flat(at)).normalize_or_zero();
         if speed > 0.0 {
+            // Weaving a little as it goes, unless it's jumping down.
+            if !drops {
+                let (phase, rate) = zombie.sway;
+                dir = Vec2::from_angle(SWAY * (now * rate + phase).sin()).rotate(dir);
+            }
             dir = unstick(&mut zombie, at, dir, dt);
             if !on_path {
                 dir = avoid_walls(&spatial, &walls, at, dir);
             }
-            dir = (dir + keep_apart(&crowd, at)).normalize_or_zero();
+            dir = (dir + keep_apart(&crowd, at, zombie.kind)).normalize_or_zero();
         } else {
             zombie.stuck_for = 0.0;
             zombie.stuck_at = at;
@@ -875,17 +1025,28 @@ fn avoid_walls(spatial: &SpatialQuery, walls: &SpatialQueryFilter, at: Vec3, dir
 }
 
 /// A gentle push away from other zombies within arm's reach, and at about
-/// the same height (not one on a ramp above another).
-fn keep_apart(crowd: &[Vec3], at: Vec3) -> Vec2 {
+/// the same height (not one on a ramp above another). Its own `kind` it
+/// keeps further from, and harder, so a clump of one kind breaks up.
+fn keep_apart(crowd: &[(Vec3, u8)], at: Vec3, kind: u8) -> Vec2 {
     let mut push = Vec2::ZERO;
-    for other in crowd.iter().filter(|o| (o.y - at.y).abs() < 1.2) {
+    for (other, other_kind) in crowd.iter().filter(|o| (o.0.y - at.y).abs() < 1.2) {
+        let (room, force) = if *other_kind == kind {
+            (1.1, 2.4)
+        } else {
+            (0.9, 1.5)
+        };
         let d = Vec2::new(at.x - other.x, at.z - other.z);
         let len = d.length();
-        if len > 0.01 && len < 0.9 {
-            push += d / len * (0.9 - len) * 1.5;
+        if len > 0.01 && len < room {
+            push += d / len * (room - len) * force;
         }
     }
     push
+}
+
+/// How far a zombie keeps to one side of its way, in meters.
+fn lane(zombie: &Zombie) -> f32 {
+    zombie.lane * SURVIVAL_LANE
 }
 
 /// The collider-center height for a body standing at `at`: the first
@@ -1055,6 +1216,8 @@ mod tests {
             stuck_for: 0.0,
             detour: 0.0,
             heading: Vec3::ZERO,
+            lane: 0.0,
+            sway: (0.0, 1.0),
             speed: 1.0,
             yaw: 0.0,
             cooldown: 0.0,
@@ -1148,27 +1311,36 @@ mod tests {
     }
 
     #[test]
-    fn a_wave_is_its_size_with_crawlers_in_packs() {
+    fn a_wave_is_its_size_and_its_kinds_are_spread_out() {
         let mut rng = StdRng::seed_from_u64(4);
         for n in [3, 6, 12, 30] {
-            let size = 3 + 2 * (n as usize - 1);
-            let queue = fill_wave(n, size, &mut rng);
-            assert_eq!(queue.len(), size);
-        }
-        // Over many waves, crawlers come in runs of four (or fewer at the
-        // end of a wave).
-        let queue = fill_wave(20, 4000, &mut rng);
-        let mut run = 0;
-        for (i, &k) in queue.iter().enumerate() {
-            if k == CRAWLER {
-                run += 1;
-            }
-            let ends = queue.get(i + 1) != Some(&CRAWLER);
-            if k == CRAWLER && ends {
-                assert_eq!(run % PACK, 0, "a pack of {run} at {i}");
-                run = 0;
+            for _ in 0..200 {
+                let size = 9 + 6 * (n as usize - 1);
+                let queue = fill_wave(n, size, &mut rng);
+                assert_eq!(queue.len(), size);
+                // No more pairs than there are too many of one kind for,
+                // and three in a row only where pairs can't go round.
+                let pairs = queue.windows(2).filter(|w| w[0] == w[1]).count();
+                assert!(pairs <= fewest_pairs(&queue) + 1, "wave {n}: {queue:?}");
+                let most = most_of_a_kind(&queue);
+                if most <= 2 * (queue.len() - most + 1) {
+                    let threes = queue.windows(3).filter(|w| w[0] == w[1] && w[1] == w[2]);
+                    assert_eq!(threes.count(), 0, "wave {n}: {queue:?}");
+                }
             }
         }
+    }
+
+    #[test]
+    fn cracks_change_from_one_zombie_to_the_next() {
+        let mut rng = StdRng::seed_from_u64(5);
+        let open = [(0, 1.0), (1, 1.0), (2, 1.0)];
+        for _ in 0..200 {
+            let c = pick_crack(&open, &[Some(1), Some(2)], &mut rng);
+            assert_eq!(c, 0);
+        }
+        // With only one open, that one.
+        assert_eq!(pick_crack(&[(3, 1.0)], &[Some(3)], &mut rng), 3);
     }
 
     #[test]
@@ -1176,23 +1348,30 @@ mod tests {
         let (h1, s1) = scaled(kind(WALKER), 1);
         let (h10, s10) = scaled(kind(WALKER), 10);
         let (_, s50) = scaled(kind(WALKER), 50);
-        assert_eq!(h1, 80.0);
-        assert!(h10 > 150.0 && h10 < 170.0);
+        assert_eq!(h1, 80.0 * SURVIVAL_HORDE_HEALTH);
+        assert!((h10 / h1 - 2.0).abs() < 0.03, "{h10}");
         assert!(s10 > s1);
         assert!((s50 / s1 - 1.33).abs() < 0.01);
     }
 
     #[test]
     fn crowds_push_apart() {
-        let push = keep_apart(&[Vec3::ZERO, Vec3::new(0.5, 0.0, 0.0)], Vec3::ZERO);
+        let near = |kind| [(Vec3::ZERO, WALKER), (Vec3::new(0.5, 0.0, 0.0), kind)];
+        let push = keep_apart(&near(RUNNER), Vec3::ZERO, WALKER);
         assert!(push.x < 0.0);
+        // Its own kind it keeps further from.
+        let own = keep_apart(&near(WALKER), Vec3::ZERO, WALKER);
+        assert!(own.x < push.x, "{own} {push}");
+        let between = [(Vec3::new(1.0, 0.0, 0.0), WALKER)];
+        assert!(keep_apart(&between, Vec3::ZERO, WALKER).x < 0.0);
+        assert_eq!(keep_apart(&between, Vec3::ZERO, RUNNER), Vec2::ZERO);
         assert_eq!(
-            keep_apart(&[Vec3::new(5.0, 0.0, 0.0)], Vec3::ZERO),
+            keep_apart(&[(Vec3::new(5.0, 0.0, 0.0), WALKER)], Vec3::ZERO, WALKER),
             Vec2::ZERO
         );
         // One on a ramp above another doesn't push it.
         assert_eq!(
-            keep_apart(&[Vec3::new(0.5, 2.0, 0.0)], Vec3::ZERO),
+            keep_apart(&[(Vec3::new(0.5, 2.0, 0.0), WALKER)], Vec3::ZERO, WALKER),
             Vec2::ZERO
         );
     }

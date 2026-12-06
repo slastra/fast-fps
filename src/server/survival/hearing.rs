@@ -92,7 +92,9 @@ fn muffled(spatial: &SpatialQuery, walls: &SpatialQueryFilter, from: Vec3, to: V
 
 /// What zombies are thinking, for test scripts: how many have each mind
 /// (`mind_advance`, `mind_hunt` ...); how far the nearest one looking into
-/// a noise is from it (`spot_dist`); noises made and heard; the grid.
+/// a noise is from it (`spot_dist`); how many are up and how many pairs of
+/// a kind are bunched together (`zombies_up`, `clumped`); noises made and
+/// heard; the grid.
 pub fn publish(
     probe: Option<ResMut<Probe>>,
     zombies: Query<(&Zombie, &Pose), Without<Dead>>,
@@ -118,6 +120,17 @@ pub fn publish(
         })
         .fold(99.0f32, f32::min);
     probe.set("spot_dist", format!("{spot:.1}"));
+    // Zombies up, and pairs of a kind within a meter of each other (a
+    // horde should be mixed, not in clumps of one kind).
+    let up: Vec<(Vec3, u8)> = zombies.iter().map(|(z, p)| (p.pos, z.kind)).collect();
+    let clumped = up
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| up[i + 1..].iter().map(move |b| (a, b)))
+        .filter(|(a, b)| a.1 == b.1 && a.0.distance(b.0) < 1.0)
+        .count();
+    probe.set("zombies_up", up.len());
+    probe.set("clumped", clumped);
     probe.set("noises", tally.noises);
     probe.set("heard", tally.heard);
     probe.set("nav_nodes", grid.map_or(0, |g| g.nodes.len()));

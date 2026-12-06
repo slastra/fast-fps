@@ -93,17 +93,31 @@ pub const DUEL_LOW_DEG: f32 = 25.0;
 
 // --- Survival (`mode survival`, see server/survival/) ----------------------
 
-/// Zombies in the first wave; each wave after brings 2 more.
-pub const SURVIVAL_WAVE_START: u16 = 3;
+/// Zombies in the first wave for one player; each wave after brings
+/// `SURVIVAL_WAVE_GROWTH` more. Each player past the first adds
+/// `SURVIVAL_EXTRA_PLAYER` of that again.
+pub const SURVIVAL_WAVE_START: u16 = 9;
+pub const SURVIVAL_WAVE_GROWTH: u16 = 6;
+pub const SURVIVAL_EXTRA_PLAYER: f32 = 0.6;
+/// Every kind's health is this much of its table value (`zombies::KINDS`):
+/// a horde of many weaker zombies rather than a few sponges.
+pub const SURVIVAL_HORDE_HEALTH: f32 = 0.6;
+/// Each zombie walks this much faster or slower than its kind, at random,
+/// so a crowd spreads out instead of marching in step.
+pub const SURVIVAL_PACE_SPREAD: f32 = 0.15;
+/// How far to one side of the shared way each zombie keeps (meters, at
+/// most), so a crowd comes as a front rather than a file.
+pub const SURVIVAL_LANE: f32 = 1.0;
 /// Seconds between waves (the draft), and before the very first wave.
 pub const SURVIVAL_BREATHER_SECS: f32 = 15.0;
 pub const SURVIVAL_FIRST_BREATHER_SECS: f32 = 5.0;
 /// Seconds the end of a run stays on screen before the next one starts.
 pub const SURVIVAL_OVER_SECS: f32 = 10.0;
 /// At most this many zombies at once; the rest wait at the cracks.
-pub const SURVIVAL_MAX_ALIVE: usize = 24;
-/// Seconds between zombies coming through the cracks.
-pub const SURVIVAL_SPAWN_SECS: f32 = 1.1;
+pub const SURVIVAL_MAX_ALIVE: usize = 72;
+/// Seconds between zombies coming through the cracks (each from another
+/// crack than the last).
+pub const SURVIVAL_SPAWN_SECS: f32 = 0.37;
 /// A downed player bleeds out after this long, unless revived.
 pub const SURVIVAL_BLEED_SECS: f32 = 30.0;
 /// Holding the revive key (E) this long, this close, brings them back.
@@ -113,10 +127,12 @@ pub const SURVIVAL_REVIVE_RANGE: f32 = 1.8;
 pub const SURVIVAL_REVIVE_HEALTH: f32 = 40.0;
 /// Spare magazines a new gun comes with, and a run starts with for the Glock.
 pub const SURVIVAL_START_MAGS: u16 = 3;
-/// How often a killed zombie drops an ammo box, or a medkit (the Scavenger
-/// perk raises both).
-pub const SURVIVAL_AMMO_DROP: f32 = 0.22;
+/// How often a killed zombie drops an ammo box, or a medkit, and the same
+/// with the Scavenger perk. There are many zombies, so a drop is rarer.
+pub const SURVIVAL_AMMO_DROP: f32 = 0.15;
 pub const SURVIVAL_MED_DROP: f32 = 0.0;
+pub const SURVIVAL_SCAVENGER_AMMO_DROP: f32 = 0.3;
+pub const SURVIVAL_SCAVENGER_MED_DROP: f32 = 0.12;
 /// Walk within this of a pickup to take it; it lasts this long.
 /// The tallest step a zombie walks up (a curb, a ramp's lip). Anything
 /// taller is a wall to it.

@@ -7,9 +7,17 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
 
 - **Everyone starts in the keep** with a Glock, three spare magazines and the knife, and no
   cards.
-- **Waves.** After a 5 second breather, wave 1 sends 3 walkers. Each wave after brings 2 more
-  (`3 + 2·(n−1)`), a little tougher and faster. At most 24 are up at once; the rest wait their
-  turn at the cracks.
+- **Waves.** After a 5 second breather, wave 1 sends 9 walkers. Each wave after brings 6 more
+  (`9 + 6·(n−1)`), a little tougher and faster, and each player past the first adds 60% to
+  that (three players face 20 in wave 1). At most 72 are up at once; the rest wait their turn
+  at the cracks. They come through about three a second, each from another crack than the
+  last, and the kinds are mixed through the wave, so two of a kind come one after the other
+  only when there are too many of it to keep apart. A horde, not sponges: every kind has 60%
+  of the health in the table below.
+- **A crowd, not a file.** Each zombie walks up to 15% faster or slower than its kind, keeps
+  to its own side of the way (up to a meter), and weaves a little as it goes, so a crowd
+  spreads out and overtakes. Zombies of a kind keep further apart than mixed ones, so a clump
+  of one kind breaks up.
 - **Cracks.** The outer wall has twelve bricked-up breaches. A crack is one of them broken
   open: zombies come from outside and climb in through the hole, and shots and grenades go
   through it, but players can't walk out. Wave 1 opens one crack, wave 2 a second, then one
@@ -59,16 +67,16 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
   frozen.
 - **Limbs.** Walkers, runners and brutes can be shot apart (`server/survival/limbs.rs`). A hit
   below the hips wears down that leg, and one out at the shoulder wears down that arm. A leg
-  goes after damage of 35% of the zombie's health (two Glock rounds on a walker), an arm
+  goes after damage of 35% of the zombie's health (a Glock round on a walker), an arm
   after 25% (one). Without a leg it drops and crawls on at 45% of its speed, hit low as a
   crawler is; without an arm it hits for 60%, and with neither it only bites, for 30%.
   Headshots and killing blows take nothing off. The limb falls where it came off and fades
   like a ragdoll. The numbers are in `config.rs` (`SURVIVAL_LEG_HEALTH` and on).
 
-  | Kind | From wave | Health | Speed | | Eyes |
+  | Kind | From wave | Health (before the 60%) | Speed | | Eyes |
   |---|---|---|---|---|---|
   | Walker | 1 | 80 | 2.2 m/s | Swings for 15 | Red |
-  | Crawler | 3 | 35 | 3.4 m/s | Legless, low to the ground, in packs of four through one crack. Swings for 8. Aim low. | Red |
+  | Crawler | 3 | 35 | 3.4 m/s | Legless, low to the ground. Swings for 8. Aim low. | Red |
   | Bloater | 4 | 140 | 1.4 m/s | Bursts when it reaches you or is killed: up to 50 to players and zombies within 3 m, then gas that hurts anyone in it for 4 s. Pop it at range, ideally in a crowd. | Green |
   | Runner | 5 | 50 | 4.5 m/s | Swings for 10 | Yellow |
   | Leaper | 8 | 70 | 2.6 m/s | From 3.5 to 9 m away it crouches for 0.6 s, then leaps and lands on you for 30. Sidestep the crouch. Claws for 12 up close. | Red |
@@ -76,7 +84,8 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
 - **Breathers.** When a wave is cleared there are 15 seconds before the next. Everyone gets a
   spare magazine for every gun they own and is offered three cards (see below).
 - **Ammo is scarce.** Guns have the rounds they came with and what you find: a killed zombie
-  sometimes drops an ammo box (a magazine for every gun you own). Walk over it to take it.
+  sometimes drops an ammo box (a magazine for every gun you own; one in seven, as there are
+  so many). Walk over it to take it.
 - **No friendly fire.** Bots can play too, but don't count toward keeping a run alive.
 
 ## Going down
@@ -134,7 +143,9 @@ The line under the wave count shows your loaded ammo and combo.
 
 All made with `scripts/sounds.py` like the rest of the game's sounds. Zombies groan now and
 then (a crawler drags itself instead), and a leaper screeches as it crouches to leap: that's
-the warning to listen for. A zombie that spots someone groans loudly. A bloater bursting,
+the warning to listen for. A zombie that spots someone groans loudly. You hear the nearest
+zombies' feet, a stumbling shuffle or a body dragged, from where they are, so a horde coming
+round the side can be heard before it's seen (at most six steps a second, the nearest first). A bloater bursting,
 fire catching, ice forming and shock arcing are heard where they happen, from that side,
 fading with distance. Everyone hears stone giving way where a crack opens, war drums when a
 wave starts and a gong when it's cleared. You hear a blow land on you from the side it came
@@ -155,7 +166,8 @@ yet for whoever runs an online game):
 | Command | |
 |---|---|
 | `give_card <name>` | Take a card now, if it could be offered (`give_card Twin Belt`). |
-| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z [y]] [body n] [calm]` | A zombie now, 6 m in front of you or at x z (y up), going for the nearest player wherever they are. `body 0` to `body 7` picks which of its kind's bodies, so a script that aims at one hits the same body every run. `calm` makes it behave like one come through a crack: it heads for the keep and goes by what it sees and hears. |
+| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z [y]] [body n] [calm]` | A zombie now, 6 m in front of you or at x z (y up), going for the nearest player wherever they are. `body 0` to `body 7` picks which of its kind's bodies, so a script that aims at one hits the same body every run. `calm` makes it behave like one come through a crack: it heads for the keep and goes by what it sees and hears. It walks straight at its kind's pace, unlike the weaving horde, so a script can aim down its way. |
+| `wave_size <n\|off> [steady]` | Every wave from the next brings n zombies, however many are playing. `steady` makes them walk straight, at their kind's pace, and come through 1.1 s apart, for a script that shoots them down their way in turn. `off` for the usual size. |
 | `noise <x> <z> [radius]` | A loud noise there, heard within `radius` meters (30 if not given). |
 | `show_nav` | Draw the grid zombies walk on near you (dots colored by height, jumps down in magenta) and a line to where each zombie is heading. Again to hide it. |
 | `next_wave` | End the breather now. |
@@ -174,8 +186,9 @@ and `arcs`, `bursts`, `fires`, `heals`, `gases` (effects seen so far). When host
 offline also: `mind_advance`, `mind_drift`, `mind_investigate`, `mind_hunt`, `mind_frenzy`
 (zombies thinking each; `frenzy` is the `zombie` command's), `spot_dist` (how far the
 nearest zombie looking into a noise is from it), `noises` and `heard` (noises made, and
-zombies that heard one), `nav_nodes` (places to stand on the grid) and `nav_fields` (maps of
-the way somewhere made so far).
+zombies that heard one), `nav_nodes` (places to stand on the grid), `nav_fields` (maps of
+the way somewhere made so far), `zombies_up` (zombies on their feet now) and `clumped` (pairs
+of a kind within a meter of each other). And `zombie_steps`: zombie footsteps heard so far.
 
 ## Where it lives
 
@@ -185,7 +198,7 @@ The mode is contained: the rest of the game knows nothing of zombies or cards.
 |---|---|
 | `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
 | `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait), `forms.rs` (the bloater's body), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
-| `src/config.rs` | `SURVIVAL_*`: wave size, breather lengths, drop rates, bleed-out, revive, how long zombies stay quiet, hunt unseen and look round; `NOISE_*`: how far each noise carries |
+| `src/config.rs` | `SURVIVAL_*`: wave size, breather lengths, drop rates, bleed-out, revive, how long zombies stay quiet, hunt unseen and look round; wave size and growth, the extra per player, the horde's health, each zombie's pace and lane; `NOISE_*`: how far each noise carries |
 | `src/server/noise.rs` | The `Noise` message any mode can hear: shots, knife swings, explosions, running and landing |
 
 It uses the core's general hooks, which any mode can: `Rules` (respawns, friendly fire,

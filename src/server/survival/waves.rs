@@ -4,15 +4,21 @@
 
 use crate::{
     config::{
-        SURVIVAL_BREATHER_SECS, SURVIVAL_FIRST_BREATHER_SECS, SURVIVAL_OVER_SECS,
-        SURVIVAL_WAVE_START,
+        SURVIVAL_BREATHER_SECS, SURVIVAL_EXTRA_PLAYER, SURVIVAL_FIRST_BREATHER_SECS,
+        SURVIVAL_OVER_SECS, SURVIVAL_WAVE_GROWTH, SURVIVAL_WAVE_START,
     },
     survival::protocol::{Phase, Survival},
 };
 
-/// How many zombies wave `n` (from 1) brings.
+/// How many zombies wave `n` (from 1) brings against one player.
 pub fn wave_size(n: u16) -> u16 {
-    SURVIVAL_WAVE_START + 2 * n.saturating_sub(1)
+    SURVIVAL_WAVE_START + SURVIVAL_WAVE_GROWTH * n.saturating_sub(1)
+}
+
+/// How many zombies wave `n` brings against `players` (at least one).
+pub fn horde(n: u16, players: usize) -> u16 {
+    let extra = players.saturating_sub(1) as f32 * SURVIVAL_EXTRA_PLAYER;
+    (f32::from(wave_size(n)) * (1.0 + extra)).round() as u16
 }
 
 /// How many cracks are open during wave `n`: 1, then 2, then one more
@@ -110,9 +116,14 @@ mod tests {
 
     #[test]
     fn waves_grow() {
-        assert_eq!(wave_size(1), 3);
-        assert_eq!(wave_size(2), 5);
-        assert_eq!(wave_size(10), 21);
+        assert_eq!(wave_size(1), 9);
+        assert_eq!(wave_size(2), 15);
+        assert_eq!(wave_size(10), 63);
+        // Sized for one player; each more adds 60%.
+        assert_eq!(horde(1, 0), 9);
+        assert_eq!(horde(1, 1), 9);
+        assert_eq!(horde(1, 3), 20);
+        assert_eq!(horde(10, 2), 101);
     }
 
     #[test]
@@ -131,7 +142,7 @@ mod tests {
         assert_eq!(run.secs, (SURVIVAL_FIRST_BREATHER_SECS - 1.0).ceil() as u8);
         let cue = step(&mut run, &mut clock, 100.0, &seen(0, false));
         assert_eq!(cue, Some(Cue::Wave(1)));
-        assert_eq!(run.left, 3);
+        assert_eq!(run.left, wave_size(1));
         assert_eq!(step(&mut run, &mut clock, 1.0, &seen(2, false)), None);
         assert_eq!(run.left, 2);
         assert_eq!(
@@ -143,7 +154,7 @@ mod tests {
             step(&mut run, &mut clock, 100.0, &seen(0, false)),
             Some(Cue::Wave(2))
         );
-        assert_eq!(run.left, 5);
+        assert_eq!(run.left, wave_size(2));
     }
 
     #[test]

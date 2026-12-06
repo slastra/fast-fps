@@ -7,7 +7,7 @@
 //!   that hurts players and other zombies, then gas that lingers.
 //!
 //! The crawler needs nothing here: a low hitbox and a crawling pose
-//! (`zombies.rs`), and packs (`zombies::fill_wave`).
+//! (`zombies.rs`).
 
 use std::f32::consts::PI;
 

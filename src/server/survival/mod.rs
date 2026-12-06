@@ -52,12 +52,13 @@ use crate::{
     },
 };
 use waves::{Cue, Seen};
-use zombies::{Spawner, Zombie, fill_wave};
+use zombies::{FixedWave, Spawner, Zombie, fill_wave};
 
 pub(super) fn plugin(app: &mut App) {
     let authority = in_state(ClientState::Disconnected);
     app.game_mode("survival")
         .init_resource::<Spawner>()
+        .init_resource::<FixedWave>()
         .init_resource::<nav::Fields>()
         .init_resource::<nav::Wanted>()
         .init_resource::<nav::ShowNav>()
@@ -232,6 +233,7 @@ fn run(
     players: Query<(Entity, &Build, &Pose, Has<Fallen>, Has<Out>), With<PlayerClient>>,
     everyone: Query<Entity, With<Player>>,
     mut spawner: ResMut<Spawner>,
+    fixed: Res<FixedWave>,
     mut breathers: MessageWriter<draft::Breather>,
     mut waves_begun: MessageWriter<draft::WaveBegun>,
     mut commands: Commands,
@@ -248,12 +250,15 @@ fn run(
         Some(Cue::Wave(n)) => {
             let mut rng = rand::rng();
             spawner.wave = n;
-            spawner.queue = fill_wave(n, waves::wave_size(n) as usize, &mut rng);
+            let size = fixed
+                .size
+                .unwrap_or_else(|| waves::horde(n, players.iter().count()));
+            spawner.queue = fill_wave(n, size as usize, &mut rng);
             spawner.timer = 0.5;
             let open = waves::cracks_open(n, CRACKS.len());
             run.cracks = (1u16 << open) - 1;
             spawner.weights = crack_weights(open, &players);
-            run.left = seen.zombies.max(waves::wave_size(n));
+            run.left = seen.zombies + size;
             waves_begun.write(draft::WaveBegun);
         }
         Some(Cue::Breather) => {

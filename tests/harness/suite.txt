@@ -18,7 +18,7 @@ tests/harness/duel.cfg
 # Two clients on a dedicated server (fast-fps --dedicated), dueling.
 -S "--port 27591 +mode duel" tests/harness/dedicated_a.cfg tests/harness/dedicated_b.cfg
 # Survival on a dedicated server, which logs the run (server/log.rs).
--t 240 -S "--port 27593 +mode survival" tests/harness/survival_log.cfg
+-t 240 -S "--port 27593 +mode survival +wave_size 3 steady" tests/harness/survival_log.cfg
 # Online: the lobby starts a game, two players join it with tokens and duel.
 -L tests/harness/online_a.cfg tests/harness/online_b.cfg
 # Survival: a solo run, going down and bleeding out, the cards, and co-op revive.
@@ -36,6 +36,7 @@ tests/harness/fit.cfg
 -t 150 tests/harness/survival_ramp.cfg
 -t 150 tests/harness/survival_nav.cfg
 -t 150 tests/harness/survival_hearing.cfg
+-t 150 tests/harness/survival_horde.cfg
 -t 150 tests/harness/survival_ground.cfg
 # Zombies lose legs and arms to gunfire, and crawl on without a leg.
 tests/harness/survival_limbs.cfg

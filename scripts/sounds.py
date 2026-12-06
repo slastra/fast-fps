@@ -260,6 +260,19 @@ SOUNDS = {
         0.35,
         True,
     ),
+    # Zombies' feet (sound/steps.rs): a stumbling step, and a body dragged.
+    "zombie_step": (
+        "A single heavy, uneven footstep of a bare foot shuffling and scraping on "
+        "packed dirt, a stumbling scuff. Very short, one step only.",
+        0.5,
+        True,
+    ),
+    "zombie_drag": (
+        "A body dragging itself across dirt: one short scrape and slide of cloth and "
+        "flesh on gravel. Very short, one drag only.",
+        0.7,
+        True,
+    ),
     "ammo": (
         "Picking up a box of ammunition: a quick rattle of cartridges and a solid metal "
         "clack. Very short.",

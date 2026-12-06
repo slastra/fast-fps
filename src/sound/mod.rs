@@ -72,6 +72,9 @@ pub struct Sounds {
     /// A footstep on dirt, and on wood (the ramps, the keep's roof).
     pub step_dirt: Handle<AudioSource>,
     pub step_wood: Handle<AudioSource>,
+    /// A zombie's stumbling step, and one dragging itself.
+    pub zombie_step: Handle<AudioSource>,
+    pub zombie_drag: Handle<AudioSource>,
     /// Survival (`survival/sounds.rs`).
     pub survival: SurvivalSounds,
 }
@@ -188,6 +191,8 @@ fn make_sounds(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>)
         duel_draw: load(recorded!("duel_draw")),
         step_dirt: load(recorded!("step_dirt")),
         step_wood: load(recorded!("step_wood")),
+        zombie_step: load(recorded!("zombie_step")),
+        zombie_drag: load(recorded!("zombie_drag")),
         survival: SurvivalSounds {
             groan: load(recorded!("groan")),
             crawl: load(recorded!("crawl")),

@@ -9,7 +9,7 @@ use super::{Vigor, resupply, zombies::Zombie};
 use crate::{
     config::{
         SURVIVAL_AMMO_DROP, SURVIVAL_MED_DROP, SURVIVAL_MEDKIT, SURVIVAL_PICKUP_RANGE,
-        SURVIVAL_PICKUP_SECS,
+        SURVIVAL_PICKUP_SECS, SURVIVAL_SCAVENGER_AMMO_DROP, SURVIVAL_SCAVENGER_MED_DROP,
     },
     net::{Health, Kit, Out, Player, Pose, WeaponMods},
     server::rules::Died,
@@ -27,7 +27,7 @@ pub struct Lifetime(f32);
 pub fn roll(build: Option<&Build>, rng: &mut impl Rng) -> Option<PickupKind> {
     let scavenger = build.is_some_and(|b| b.has(Perk::Scavenger));
     let (ammo, med) = if scavenger {
-        (0.45, 0.12)
+        (SURVIVAL_SCAVENGER_AMMO_DROP, SURVIVAL_SCAVENGER_MED_DROP)
     } else {
         (SURVIVAL_AMMO_DROP, SURVIVAL_MED_DROP)
     };
@@ -129,7 +129,13 @@ mod tests {
         assert!((plain - SURVIVAL_AMMO_DROP).abs() < 0.02, "{plain}");
         assert_eq!(rate(None, PickupKind::Medkit), 0.0);
         let scav = Build::from_cards(&[id_of("Scavenger")]);
-        assert!((rate(Some(&scav), PickupKind::Ammo) - 0.45).abs() < 0.02);
-        assert!((rate(Some(&scav), PickupKind::Medkit) - 0.12).abs() < 0.02);
+        let ammo = rate(Some(&scav), PickupKind::Ammo);
+        assert!((ammo - SURVIVAL_SCAVENGER_AMMO_DROP).abs() < 0.02, "{ammo}");
+        assert!(
+            (ammo / plain - 2.0).abs() < 0.2,
+            "twice as often: {ammo} {plain}"
+        );
+        let med = rate(Some(&scav), PickupKind::Medkit);
+        assert!((med - SURVIVAL_SCAVENGER_MED_DROP).abs() < 0.02, "{med}");
     }
 }
