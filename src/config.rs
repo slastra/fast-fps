@@ -38,6 +38,8 @@ pub const IDLE_SECS: f32 = 120.0;
 // --- Player ----------------------------------------------------------------
 
 pub const MAX_HEALTH: f32 = 100.0;
+/// How wide a player's body is, from its middle.
+pub const PLAYER_RADIUS: f32 = 0.4;
 /// Top running speed in m/s. Quake-fast by default.
 pub const RUN_SPEED: f32 = 12.0;
 /// Running speed with the knife out, as a multiple of [`RUN_SPEED`].
@@ -183,6 +185,21 @@ pub const SURVIVAL_MEDKIT: f32 = 35.0;
 /// takes the last point (`server/survival/infection.rs`).
 pub const SURVIVAL_BITE_SECS: f32 = 3.0;
 pub const SURVIVAL_MAX_BITES: u8 = 5;
+/// Pressing up against a zombie is a bite too, at most once this often
+/// (`server/survival/infection.rs`). You can't walk through one: its body
+/// stops you (`avatar/mob.rs`).
+pub const SURVIVAL_TOUCH_BITE_SECS: f32 = 1.5;
+/// How much further than bodies touching still counts, so a zombie you're
+/// pushed up against bites.
+pub const SURVIVAL_TOUCH_SLACK: f32 = 0.15;
+/// A bloater leaves a puddle of goo every this many meters it walks, and a
+/// wide one where it bursts. Standing in goo is a bite every
+/// `SURVIVAL_GOO_BITE_SECS`. The goo stays until the wave ends; past
+/// `SURVIVAL_GOO_MAX` puddles the oldest dries up (`server/survival/goo.rs`).
+pub const SURVIVAL_GOO_SPACING: f32 = 1.8;
+pub const SURVIVAL_GOO_BITE_SECS: f32 = 2.0;
+pub const SURVIVAL_GOO_MAX: usize = 96;
+pub const SURVIVAL_GOO_BURST: f32 = 1.5;
 /// How much damage takes off a zombie's leg, and an arm, against its full
 /// health (`server/survival/limbs.rs`).
 pub const SURVIVAL_LEG_HEALTH: f32 = 0.35;

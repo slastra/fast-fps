@@ -14,13 +14,20 @@ use super::{
     ragdoll::{self, Ragdolls},
     rig::{self, AvatarRig, Bone, Look, Shared},
 };
-use crate::{net::Mob, physics::Layer};
+use crate::{
+    config::JUMP_HEIGHT,
+    net::{Dead, Mob, Pose},
+    physics::Layer,
+};
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<MobLooks>()
         .init_resource::<SharedRigs>()
         .add_observer(dress_mob)
-        .add_systems(Update, shed_limbs);
+        .add_systems(
+            Update,
+            (shed_limbs, follow_blockers.after(super::smooth_remote)),
+        );
 }
 
 /// How mobs of one kind look, and carry themselves.
@@ -150,6 +157,97 @@ fn dress_mob(
     anim.side = if seed & 1 == 0 { 1.0 } else { -1.0 };
     anim.phase = (seed >> 8) as f32 / (1u32 << 24) as f32;
     commands.entity(add.entity).insert((rig, anim, Shed(0)));
+    let (height, radius) = body.physique.map_or((1.8, 0.3), |p| (p.height, p.radius()));
+    commands.spawn((
+        Name::new("Mob body"),
+        Blocker {
+            mob: add.entity,
+            height,
+            radius,
+            shape: None,
+        },
+        RigidBody::Kinematic,
+        CollisionLayers::new(Layer::Mob, Layer::LocalBody),
+        Transform::default(),
+    ));
+}
+
+/// A mob's body as something solid: it stops the local player (and nothing
+/// else; see `physics::Layer::Mob`), so you can't walk through a zombie.
+/// Its own entity rather than the mob's, which on a host already carries
+/// the server's hitbox; it follows the mob, standing, crouched or lying
+/// down as the mob is, and goes when the mob dies.
+#[derive(Component)]
+struct Blocker {
+    mob: Entity,
+    height: f32,
+    radius: f32,
+    /// The shape it has now: standing, crouched or crawling.
+    shape: Option<Stance>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stance {
+    Standing,
+    Crouched,
+    Crawling,
+}
+
+impl Blocker {
+    /// Its collider in a stance, around the mob's center, 0.9 m above its
+    /// feet. Standing or crouched it reaches higher than a jump, so you
+    /// can't jump over a zombie or land on its head.
+    fn collider(&self, stance: Stance) -> Collider {
+        let r = self.radius;
+        let tall = |height: f32| {
+            let height = height + JUMP_HEIGHT;
+            Collider::compound(vec![(
+                Vec3::Y * (height - 1.8) / 2.0,
+                Quat::IDENTITY,
+                Collider::capsule(r, (height - 2.0 * r).max(0.0)),
+            )])
+        };
+        match stance {
+            Stance::Standing => tall(self.height),
+            Stance::Crouched => tall(self.height * 0.65),
+            // Lying along the ground ahead of its hips, low enough to step
+            // over.
+            Stance::Crawling => Collider::compound(vec![(
+                Vec3::new(0.0, -0.9 + 0.22, -0.3),
+                Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                Collider::capsule(0.22, 0.8),
+            )]),
+        }
+    }
+}
+
+/// Each blocker goes where its mob is, in the shape it's in.
+fn follow_blockers(
+    mut blockers: Query<(Entity, &mut Blocker, &mut Transform)>,
+    mobs: Query<(&Transform, &Pose, Has<Dead>), (With<Mob>, Without<Blocker>)>,
+    mut commands: Commands,
+) {
+    for (entity, mut blocker, mut transform) in &mut blockers {
+        let Ok((at, pose, false)) = mobs.get(blocker.mob) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        if transform.translation != at.translation || transform.rotation != at.rotation {
+            transform.translation = at.translation;
+            transform.rotation = at.rotation;
+        }
+        let stance = if pose.has(Pose::CRAWL) {
+            Stance::Crawling
+        } else if pose.has(Pose::CROUCH) {
+            Stance::Crouched
+        } else {
+            Stance::Standing
+        };
+        if blocker.shape != Some(stance) {
+            blocker.shape = Some(stance);
+            commands.entity(entity).insert(blocker.collider(stance));
+        }
+    }
 }
 
 /// The limbs a mob's body has already let go of (`Mob::lost`).

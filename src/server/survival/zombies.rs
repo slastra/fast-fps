@@ -379,6 +379,9 @@ pub struct Zombie {
     /// Its body's height against a 1.8 m person's (`Physique::scale`): its
     /// limbs are found that much higher or lower (`limbs::limb_at`).
     pub scale: f32,
+    /// How far its body reaches out from its middle (`Physique::radius`):
+    /// pressing up against it is a bite (`infection::touch`).
+    pub radius: f32,
     /// The wave it came with, and its body (`survival::looks::variant`).
     pub wave: u16,
     pub variant: u8,
@@ -666,7 +669,12 @@ impl Born {
 }
 
 /// A zombie, as tough as its wave makes it.
-pub fn spawn_zombie(commands: &mut Commands, born: Born) {
+/// Server-only, for test scripts (`zombie ... still`): a zombie that stands
+/// where it's put and never swings.
+#[derive(Component)]
+pub struct Still;
+
+pub fn spawn_zombie(commands: &mut Commands, born: Born) -> Entity {
     let Born { id, variant, .. } = born;
     let mut zombie = commands.spawn(zombie(born));
     if perks::has(born.perks, THICK_SKULL) {
@@ -708,6 +716,7 @@ pub fn spawn_zombie(commands: &mut Commands, born: Born) {
     if id == CRAWLER {
         zombie.insert(crawling_hitbox());
     }
+    zombie.id()
 }
 
 fn zombie(born: Born) -> impl Bundle {
@@ -783,6 +792,7 @@ fn zombie(born: Born) -> impl Bundle {
             limbs: super::limbs::limb_health(id, health),
             lost: 0,
             scale: person(id, variant).map_or(1.0, |p| p.scale()),
+            radius: person(id, variant).map_or(0.3, |p| p.radius()),
             wave,
             variant,
             perks,
@@ -824,7 +834,7 @@ pub fn steer(
     grid: Option<Res<NavGrid>>,
     fields: Res<Fields>,
     mut wanted: ResMut<Wanted>,
-    mut zombies: Query<(Entity, &mut Zombie, &mut Pose, &Status), Without<Dead>>,
+    mut zombies: Query<(Entity, &mut Zombie, &mut Pose, &Status, Has<Still>), Without<Dead>>,
     players: Query<(Entity, &Pose), (With<Player>, Without<Zombie>, Without<Fallen>, Without<Out>)>,
     mut noise: MessageWriter<Noise>,
     mut flash: MessageWriter<ToClients<Flash>>,
@@ -853,7 +863,7 @@ pub fn steer(
         }
     };
 
-    for (entity, mut zombie, mut pose, status) in &mut zombies {
+    for (entity, mut zombie, mut pose, status, still) in &mut zombies {
         // A leaper mid-leap is moved by `kinds::leap`.
         if zombie.leap.busy() {
             continue;
@@ -968,7 +978,7 @@ pub fn steer(
         } else {
             status.speed_scale()
         };
-        let mut speed = zombie.speed * slowed;
+        let mut speed = if still { 0.0 } else { zombie.speed * slowed };
         if zombie.mind == Mind::Drift {
             speed *= SURVIVAL_DRIFT_SPEED;
         }
@@ -1192,7 +1202,7 @@ fn bites_per(zombie: &Zombie) -> usize {
 #[allow(clippy::type_complexity)]
 pub fn attack(
     time: Res<Time>,
-    mut zombies: Query<(Entity, &mut Zombie, &Status), Without<Dead>>,
+    mut zombies: Query<(Entity, &mut Zombie, &Status, Has<Still>), Without<Dead>>,
     players: Query<
         Entity,
         (
@@ -1220,8 +1230,11 @@ pub fn attack(
         .chain(&bots)
         .filter_map(|e| hits.targets.get(e).ok().map(|t| (e, t.1.pos)))
         .collect();
-    for (entity, mut zombie, status) in &mut zombies {
+    for (entity, mut zombie, status, still) in &mut zombies {
         zombie.cooldown -= dt;
+        if still {
+            continue;
+        }
         if status.frozen() {
             zombie.swing = None;
             continue;
@@ -1347,6 +1360,7 @@ mod tests {
             limbs: None,
             lost: 0,
             scale: 1.0,
+            radius: 0.3,
             wave: 1,
             variant: 0,
             perks: 0,

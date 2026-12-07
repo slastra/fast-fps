@@ -96,7 +96,13 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
 
 ## Bites
 
-Every zombie blow that lands on you is a bite (`server/survival/infection.rs`). Each bite
+Every zombie blow that lands on you is a bite (`server/survival/infection.rs`). So is
+pressing up against a zombie, at most every 1.5 s: zombies are solid, and you can't walk
+through one or jump over it (each mob's body is a collider on the `Mob` layer, which stops
+only your own character, `avatar/mob.rs`). And so is standing in a bloater's goo, every 2 s,
+the first step at once: a bloater leaves a puddle every 1.8 m it walks, and a wide one where
+it bursts (`server/survival/goo.rs`). The goo stays until the wave ends, the oldest drying
+up past 96 puddles. Each bite
 drains a point of health every 3 seconds, and they stack up to five, so five drain a point
 every 0.6 s. The drain never takes your last point: it wears you down for the next blow
 rather than downing you itself, and it stops while you're down. Bites last until the wave
@@ -105,7 +111,8 @@ get up again after going down. While bitten, green throbs in at the screen's edg
 pips over your health count the bites, and the health bar turns green. Once you've been
 bitten in a run, the Antibodies card can be offered: bites drain half as fast, and every
 kill heals you 2. The game log says how many bites someone had when they went down. The
-numbers are `SURVIVAL_BITE_SECS` and `SURVIVAL_MAX_BITES` in `config.rs`.
+numbers are `SURVIVAL_BITE_SECS`, `SURVIVAL_MAX_BITES`, `SURVIVAL_TOUCH_*` and
+`SURVIVAL_GOO_*` in `config.rs`.
 
 ## Zombie perks
 
@@ -221,7 +228,7 @@ yet for whoever runs an online game):
 | Command | |
 |---|---|
 | `give_card <name>` | Take a card now, if it could be offered (`give_card Twin Belt`). |
-| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z [y]] [body n] [calm] [perk <name>]...` | A zombie now, 6 m in front of you or at x z (y up), going for the nearest player wherever they are. `body 0` to `body 7` picks which of its kind's bodies, so a script that aims at one hits the same body every run. `calm` makes it behave like one come through a crack: it heads for the keep and goes by what it sees and hears. It walks straight at its kind's pace, unlike the weaving horde, so a script can aim down its way. `perk thick_skull` gives it a perk, as many times as you like. |
+| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z [y]] [body n] [calm] [still] [perk <name>]...` | A zombie now, 6 m in front of you or at x z (y up), going for the nearest player wherever they are. `body 0` to `body 7` picks which of its kind's bodies, so a script that aims at one hits the same body every run. `calm` makes it behave like one come through a crack: it heads for the keep and goes by what it sees and hears. It walks straight at its kind's pace, unlike the weaving horde, so a script can aim down its way. `perk thick_skull` gives it a perk, as many times as you like. `still` makes it stand where it's put and never swing, to walk into. |
 | `wave <n>` | Clear the zombies and start wave n now, with its perks and its special, if it has one. |
 | `wave_size <n\|off> [steady]` | Every wave from the next brings n zombies, however many are playing. `steady` makes them walk straight, at their kind's pace, and come through 1.1 s apart, for a script that shoots them down their way in turn. `off` for the usual size. |
 | `noise <x> <z> [radius]` | A loud noise there, heard within `radius` meters (30 if not given). |
@@ -236,7 +243,7 @@ Probe values for scripts: `survival` (`none`, `breather`, `wave`, `over`), `wave
 (left this wave), `cracks` (open), `fallen` (0 up, 1 down, 2 bled out), `bleed`, `offer`,
 `cards`, `card_names`, `owned`, `spare` (spare rounds for the gun in hand, -1 unlimited),
 `helping` (a downed teammate is in reach), `team_down`, `team_out`, `bites` (yours),
-`infected` (players with bites), `zombie_near` (meters),
+`infected` (players with bites), `zombie_near` (meters), `goo` (puddles),
 `burning`, `chilled`, `frozen`, `crawling`, `leaping`, `tells` (zombies crouched to leap),
 `lost_limbs` (limbs the living zombies have lost), `severed` (limbs lying about),
 `zombie_top` (the highest zombie's collider center; 0.9 on the ground), `zombie_hover`
@@ -260,8 +267,8 @@ The mode is contained: the rest of the game knows nothing of zombies or cards.
 
 | | |
 |---|---|
-| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `perks.rs` (which perks join a run, rolling them, and Regrowth, Rise Again and Volatile, unit tested), `infection.rs` (bites and their drain), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
-| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait, the bloater's model), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `bites.rs` (being bitten, on the HUD), `perks.rs` (each zombie perk: name, tier, card text), `marks.rs` (perks drawn on the body, elites' size), `perk_card.rs` (the new-perk card), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
+| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `perks.rs` (which perks join a run, rolling them, and Regrowth, Rise Again and Volatile, unit tested), `infection.rs` (bites, touch bites and their drain), `goo.rs` (the bloater's goo), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
+| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait, the bloater's boils), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `bites.rs` (being bitten, on the HUD), `perks.rs` (each zombie perk: name, tier, card text), `marks.rs` (perks drawn on the body, elites' size), `perk_card.rs` (the new-perk card), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, goo, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
 | `src/config.rs` | `SURVIVAL_*`: wave size, breather lengths, drop rates, bleed-out, revive, how long zombies stay quiet, hunt unseen and look round; wave size and growth, the extra per player, the horde's health, each zombie's pace and lane; `NOISE_*`: how far each noise carries |
 | `src/server/noise.rs` | The `Noise` message any mode can hear: shots, knife swings, explosions, running and landing |
 
@@ -286,7 +293,9 @@ dummies, player ragdolls), `ModeChange` and `Died`, `Kit` (owned weapons and fin
 ## What the tests can't tell you
 
 The scenarios (`survival.cfg`, `survival_down.cfg`, `survival_cards.cfg`,
-`survival_kinds.cfg`, `survival_infection.cfg`, `survival_perks.cfg` and the `survival_coop_*` pair) check that waves, cracks, going down, reviving, bleeding out, bites, the
+`survival_kinds.cfg`, `survival_infection.cfg`, `survival_contact.cfg`, `survival_perks.cfg` and the `survival_coop_*` pair) check that waves, cracks, going down, reviving, bleeding out, bites, solid zombies, goo, the
 draft, the ammo effects, each zombie perk and the special waves work. They can't tell you whether the difficulty curve is fun,
-whether the cards are balanced, whether the bites' drain is paced right, whether perk marks
+whether the cards are balanced, whether the bites' drain is paced right, how being blocked and
+shoved by a crowd feels (and how it feels over a real network, where you bump into a zombie a
+little behind where the server has it), whether perk marks
 can be read at night or in a crowd, how dark a blackout feels, or how a horde feels and sounds with a real mouse.

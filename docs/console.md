@@ -70,6 +70,8 @@ commands run at startup.
 | `tp <x> <y> <z>` | Teleport your character. |
 | `look <yaw> <pitch>` | Set view angles in degrees. |
 | `spin <deg/s>` | Turn steadily; 0 stops. |
+| `walk <secs> [right forward]` | Hold the movement keys from a script: forward, or that way (`1 0` is right). |
+| `jump` | Jump, from a script. |
 | `fire [shots]` | Pull the trigger from a script (a knife slash, a grenade throw). |
 | `fire_alt [times]` | Right click from a script: knife stab, grenade lob. |
 | `fire_hold <seconds> [alt]` | Hold the left (or right) button: charge a grenade for that long. |

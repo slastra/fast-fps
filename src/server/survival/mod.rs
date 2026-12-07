@@ -9,6 +9,7 @@
 //! - [`downed`]: going down, reviving, bleeding out.
 //! - [`drops`]: ammo boxes and medkits.
 //! - [`infection`]: zombie bites, draining health until cured.
+//! - [`goo`]: the bloater's trail of goo, which bites.
 //! - [`kinds`]: the leaper's leap, the bloater's burst and gas.
 //! - [`perks`]: zombie perks: which join the run, who gets them, and the
 //!   ones that act by themselves.
@@ -26,6 +27,7 @@ mod downed;
 mod draft;
 mod drops;
 mod effects;
+mod goo;
 mod hearing;
 mod infection;
 mod kinds;
@@ -53,7 +55,7 @@ use crate::{
     survival::{
         cards::{Build, Perk},
         cracks::CRACKS,
-        protocol::{Bitten, Fallen, Offer, Pickup, Survival, Upgrades},
+        protocol::{Bitten, Fallen, Goo, Offer, Pickup, Survival, Upgrades},
     },
 };
 use waves::{Cue, Seen};
@@ -70,6 +72,7 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<hearing::Heard>()
         .init_resource::<perks::PerkPlan>()
         .init_resource::<perks::Risers>()
+        .init_resource::<goo::Puddles>()
         .add_systems(
             Update,
             (
@@ -90,9 +93,19 @@ pub(super) fn plugin(app: &mut App) {
                 (zombies::spawn, hearing::hear, nav::danger, nav::keep_fields).chain(),
                 kinds::leap,
                 zombies::steer,
-                (zombies::attack, infection::bite, infection::drain).chain(),
+                (
+                    zombies::attack,
+                    infection::touch,
+                    goo::drip,
+                    goo::infect,
+                    infection::bite,
+                    infection::drain,
+                )
+                    .chain(),
                 (
                     kinds::bursts,
+                    goo::burst,
+                    goo::dry,
                     kinds::gas,
                     perks::deaths,
                     perks::rise,
@@ -165,13 +178,14 @@ type Gear = (
 fn start_or_stop(
     mut changes: MessageReader<ModeChange>,
     runs: Query<Entity, With<Survival>>,
-    zombies: Query<Entity, Or<(With<Zombie>, With<kinds::Gas>)>>,
+    zombies: Query<Entity, Or<(With<Zombie>, With<kinds::Gas>, With<Goo>)>>,
     pickups: Query<Entity, With<Pickup>>,
     players: Query<Entity, With<Player>>,
     mut rules: ResMut<Rules>,
     mut spawner: ResMut<Spawner>,
     mut plan: ResMut<perks::PerkPlan>,
     mut risers: ResMut<perks::Risers>,
+    mut puddles: ResMut<goo::Puddles>,
     mut feed: MessageWriter<ToClients<Feed>>,
     mut commands: Commands,
 ) {
@@ -185,6 +199,7 @@ fn start_or_stop(
         *spawner = Spawner::default();
         *plan = perks::PerkPlan::default();
         risers.0.clear();
+        puddles.0.clear();
         if change.to != "survival" {
             continue;
         }

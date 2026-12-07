@@ -305,6 +305,7 @@ fn probe(
     mobs: Query<(&Pose, &Mob), Without<Dead>>,
     zombies: Query<(Entity, &Pose), (With<Mob>, Without<Dead>)>,
     severed: Query<(), With<crate::avatar::Severed>>,
+    goo: Query<(), With<protocol::Goo>>,
     flashes: Res<scene::Flashes>,
     bitten: Query<&Bitten, With<Player>>,
     spatial: SpatialQuery,
@@ -351,6 +352,8 @@ fn probe(
         mobs.iter().map(|m| m.1.lost.count_ones()).sum::<u32>(),
     );
     probe.set("severed", severed.iter().count());
+    // Puddles of a bloater's goo.
+    probe.set("goo", goo.iter().count());
     probe.set(
         "crawling",
         mobs.iter().filter(|m| m.0.has(Pose::CRAWL)).count(),

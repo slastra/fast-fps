@@ -10,7 +10,7 @@
 mod input;
 mod view;
 
-pub use input::GameInput;
+pub use input::{GameInput, PlayerInput};
 pub use view::{ViewRig, ViewSettings};
 
 use avian3d::prelude::*;
@@ -19,11 +19,13 @@ use bevy_ahoy::prelude::*;
 use bevy_replicon::prelude::*;
 
 use crate::{
-    config::{CROUCH_SPEED_SCALE, GRAVITY, JUMP_HEIGHT, KILL_HEIGHT, KNIFE_SPEED_SCALE, RUN_SPEED},
+    config::{
+        CROUCH_SPEED_SCALE, GRAVITY, JUMP_HEIGHT, KILL_HEIGHT, KNIFE_SPEED_SCALE, PLAYER_RADIUS,
+        RUN_SPEED,
+    },
     console::{ConsoleAppExt, ConsoleCommand, Print},
     net::{MoveInput, Pose, Respawn, Suicide},
     physics::Layer,
-    player::input::PlayerInput,
     render::{self, WorldCamera},
     weapon::{Arsenal, WeaponKind},
 };
@@ -115,7 +117,8 @@ fn spawn_local_player(mut commands: Commands) {
             PlayerInput,
             CharacterController {
                 // Barriers too: an open breach in the wall stops only you.
-                filter: SpatialQueryFilter::from_mask([Layer::World, Layer::Barrier]),
+                // And mobs: you can't walk through a zombie.
+                filter: SpatialQueryFilter::from_mask([Layer::World, Layer::Barrier, Layer::Mob]),
                 speed: RUN_SPEED,
                 crouch_speed_scale: CROUCH_SPEED_SCALE,
                 jump_height: JUMP_HEIGHT,
@@ -123,8 +126,8 @@ fn spawn_local_player(mut commands: Commands) {
                 ..default()
             },
             RigidBody::Kinematic,
-            Collider::cylinder(0.4, 1.8),
-            CollisionLayers::new(Layer::LocalBody, [Layer::World, Layer::Barrier]),
+            Collider::cylinder(PLAYER_RADIUS, 1.8),
+            CollisionLayers::new(Layer::LocalBody, [Layer::World, Layer::Barrier, Layer::Mob]),
             Mass(90.0),
             Transform::from_translation(start),
         ))

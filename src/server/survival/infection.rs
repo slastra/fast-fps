@@ -1,5 +1,7 @@
 //! Infection: every zombie blow that lands on a player is a bite
-//! ([`Bitten`], up to `SURVIVAL_MAX_BITES`), and each bite drains a point
+//! ([`Bitten`], up to `SURVIVAL_MAX_BITES`), and so is pressing up against
+//! a zombie ([`touch`]) or standing in a bloater's goo (`goo.rs`). Each bite
+//! drains a point
 //! of health every `SURVIVAL_BITE_SECS` until it's cured: by the wave
 //! ending, a medkit (`drops.rs`) or being revived (`downed.rs`). The drain
 //! never takes the last point, so it wears a player down for the next blow
@@ -8,11 +10,14 @@
 
 use bevy::prelude::*;
 
-use super::{draft::Breather, drops::spawn_pickup};
+use super::{draft::Breather, drops::spawn_pickup, status::Status, zombies::Zombie};
 use crate::{
-    config::{SURVIVAL_BITE_SECS, SURVIVAL_MAX_BITES},
+    config::{
+        PLAYER_RADIUS, SURVIVAL_BITE_SECS, SURVIVAL_MAX_BITES, SURVIVAL_TOUCH_BITE_SECS,
+        SURVIVAL_TOUCH_SLACK,
+    },
     console::{ConsoleAppExt, ConsoleCommand, Print},
-    net::{Health, Out, Player, Pose},
+    net::{Dead, Health, Out, Player, Pose},
     survival::{
         cards::{Build, Perk},
         protocol::{Bitten, Fallen, PickupKind},
@@ -38,12 +43,50 @@ pub(super) fn plugin(app: &mut App) {
 pub struct Bite(pub Entity);
 
 /// Server-only: the health a player's bites have drained but not yet taken
-/// (it goes a whole point at a time), and whether they've been bitten at
-/// all this run (Antibodies is offered only then).
+/// (it goes a whole point at a time), whether they've been bitten at all
+/// this run (Antibodies is offered only then), and the seconds until
+/// touching a zombie, and standing in goo, can bite them again.
 #[derive(Component, Default)]
 pub struct Infection {
     owed: f32,
     pub ever: bool,
+    touch_wait: f32,
+    pub goo_wait: f32,
+}
+
+/// Whether bodies this far apart across the ground, and this far apart up
+/// and down, are touching: a player's and a zombie's of `radius`.
+pub fn touching(across: f32, up: f32, radius: f32) -> bool {
+    across < PLAYER_RADIUS + radius + SURVIVAL_TOUCH_SLACK && up.abs() < 1.2
+}
+
+/// Pressing up against a zombie is a bite, at most every
+/// `SURVIVAL_TOUCH_BITE_SECS`. A frozen one is ice, and doesn't bite.
+#[allow(clippy::type_complexity)]
+pub fn touch(
+    time: Res<Time>,
+    zombies: Query<(&Pose, &Zombie, &Status), Without<Dead>>,
+    mut players: Query<
+        (Entity, &Pose, &mut Infection),
+        (With<Player>, With<Bitten>, Without<Fallen>, Without<Out>),
+    >,
+    mut bites: MessageWriter<Bite>,
+) {
+    let dt = time.delta_secs();
+    for (player, at, mut infection) in &mut players {
+        infection.touch_wait = (infection.touch_wait - dt).max(0.0);
+        if infection.touch_wait > 0.0 {
+            continue;
+        }
+        let touched = zombies.iter().any(|(pose, zombie, status)| {
+            let across = (pose.pos - at.pos).with_y(0.0).length();
+            !status.frozen() && touching(across, pose.pos.y - at.pos.y, zombie.radius)
+        });
+        if touched {
+            bites.write(Bite(player));
+            infection.touch_wait = SURVIVAL_TOUCH_BITE_SECS;
+        }
+    }
 }
 
 /// How much health `bites` drain in `dt` seconds.
@@ -158,6 +201,17 @@ pub fn commands(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bodies_pressed_together_touch_and_a_zombie_at_arms_length_does_not() {
+        // A walker's body (0.22 m) against yours: they meet at 0.62 m.
+        assert!(touching(0.62, 0.0, 0.22));
+        assert!(touching(0.75, 0.3, 0.22));
+        // Where a zombie stops to swing (90% of its 1.3 m reach).
+        assert!(!touching(1.17, 0.0, 0.22));
+        // Right below you, as you jump over: not touching.
+        assert!(!touching(0.3, 1.5, 0.22));
+    }
 
     #[test]
     fn bites_drain_a_point_at_a_time_and_never_the_last() {

@@ -2,8 +2,8 @@
 
 use avian3d::prelude::*;
 
-/// The local character controller only collides with `World`, so other
-/// players never block movement. Hit scans test `World | Hitbox`.
+/// The local character controller collides with `World`, barriers and mobs,
+/// so other players never block movement, but zombies do. Hit scans test `World | Hitbox`.
 #[derive(PhysicsLayer, Default, Clone, Copy, Debug)]
 pub enum Layer {
     /// Static level geometry.
@@ -20,4 +20,7 @@ pub enum Layer {
     /// Stops the local player and nothing else: an opened breach in the
     /// outer wall, which zombies and shots go through.
     Barrier,
+    /// A mob's body, as solid as it looks: stops the local player and
+    /// nothing else (`avatar/mob.rs`).
+    Mob,
 }

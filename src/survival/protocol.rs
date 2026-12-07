@@ -14,6 +14,7 @@ pub fn register(app: &mut App) {
         .replicate::<Pickup>()
         .replicate::<Bitten>()
         .replicate::<Perks>()
+        .replicate::<Goo>()
         .add_client_message::<PickCard>(Channel::Ordered)
         .add_client_message::<Revive>(Channel::Ordered)
         .add_server_message::<Flash>(Channel::Unreliable);
@@ -117,6 +118,15 @@ pub struct Offer(pub Vec<u8>);
 pub struct Pickup {
     pub kind: PickupKind,
     pub pos: Vec3,
+}
+
+/// A puddle of a bloater's goo, `size` meters round, lying at `pos` until
+/// the wave ends. Standing in it is a bite (`server/survival/goo.rs`).
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[require(Transform, Visibility)]
+pub struct Goo {
+    pub pos: Vec3,
+    pub size: f32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

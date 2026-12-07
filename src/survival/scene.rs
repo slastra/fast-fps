@@ -1,8 +1,10 @@
 //! Survival in the world: the cracks in the walls, ammo boxes and medkits,
-//! a tint on zombies that are burning, chilled or frozen, the brief
+//! bloaters' goo, a tint on zombies that are burning, chilled or frozen, the brief
 //! flashes the server sends (shock arcs, bursts, burning ground, dust,
 //! healing), and a blackout wave's night. All of it is for looks; none of
 //! it touches the level's collision.
+
+use std::f32::consts::TAU;
 
 use avian3d::prelude::*;
 use bevy::{light::NotShadowCaster, prelude::*};
@@ -12,7 +14,7 @@ use super::{
     Me,
     cracks::CRACKS,
     protocol::{
-        BLACKOUT, BLOATER, BURNING, CHILLED, FROZEN, Flash, LEAPER, Phase, Pickup, PickupKind,
+        BLACKOUT, BLOATER, BURNING, CHILLED, FROZEN, Flash, Goo, LEAPER, Phase, Pickup, PickupKind,
     },
 };
 use crate::{
@@ -31,6 +33,7 @@ pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Flashes>()
         .add_systems(Startup, (make_assets, make_cracks).chain())
         .add_observer(dress_pickup)
+        .add_observer(dress_goo)
         .add_systems(
             Update,
             (
@@ -38,6 +41,7 @@ pub(super) fn plugin(app: &mut App) {
                 burst_open,
                 settle_debris,
                 spin_pickups,
+                spread_goo,
                 tint,
                 pulse_boils,
                 flare_eyes,
@@ -106,6 +110,9 @@ struct SceneAssets {
     gas: Handle<StandardMaterial>,
     flare: Handle<StandardMaterial>,
     ember: Handle<StandardMaterial>,
+    /// A flat seven-sided blob, 1 m round, and the goo it's made of.
+    blob: Handle<Mesh>,
+    goo: Handle<StandardMaterial>,
 }
 
 fn glowing(color: Color, glow: LinearRgba, alpha: f32) -> StandardMaterial {
@@ -212,6 +219,14 @@ fn make_assets(
             LinearRgba::rgb(0.8, 4.0, 1.0),
             0.7,
         )),
+        blob: meshes.add(Cylinder::new(0.5, 0.03).mesh().resolution(7)),
+        // Wet and sickly, with a faint glow so it shows at night.
+        goo: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.36, 0.5, 0.1),
+            emissive: LinearRgba::rgb(0.12, 0.22, 0.02),
+            perceptual_roughness: 0.25,
+            ..default()
+        }),
     };
     commands.insert_resource(assets);
 }
@@ -500,6 +515,68 @@ fn dress_pickup(
         });
 }
 
+/// A puddle of goo: a few flat blobs run together, each puddle its own
+/// shape, spreading out as it lands.
+fn dress_goo(
+    add: On<Add<Goo>>,
+    goo: Query<&Goo>,
+    assets: Res<SceneAssets>,
+    mut commands: Commands,
+) {
+    let Ok(goo) = goo.get(add.entity) else {
+        return;
+    };
+    let mut rng = StdRng::seed_from_u64(u64::from(add.entity.index().index()));
+    let blob = |at: Vec2, size: f32, rng: &mut StdRng| {
+        (
+            Mesh3d(assets.blob.clone()),
+            MeshMaterial3d(assets.goo.clone()),
+            NotShadowCaster,
+            Transform::from_xyz(at.x, 0.0, at.y)
+                .with_rotation(Quat::from_rotation_y(rng.random_range(0.0..TAU)))
+                .with_scale(Vec3::new(size, 1.0, size * rng.random_range(0.7..0.95))),
+        )
+    };
+    let main = blob(Vec2::ZERO, 2.0 * goo.size * 0.85, &mut rng);
+    let mut parts = vec![main];
+    for _ in 0..3 {
+        let angle = rng.random_range(0.0..TAU);
+        let at = Vec2::from_angle(angle) * goo.size * rng.random_range(0.45..0.7);
+        let size = 2.0 * goo.size * rng.random_range(0.3..0.5);
+        parts.push(blob(at, size, &mut rng));
+    }
+    commands
+        .entity(add.entity)
+        .insert((
+            // Just clear of the ground, so it doesn't flicker into it.
+            Transform::from_translation(goo.pos + Vec3::Y * 0.016).with_scale(Vec3::splat(0.3)),
+            Spreading(0.0),
+        ))
+        .with_children(|p| {
+            for part in parts {
+                p.spawn(part);
+            }
+        });
+}
+
+/// Goo spreading out to its full size.
+#[derive(Component)]
+struct Spreading(f32);
+
+fn spread_goo(
+    time: Res<Time>,
+    mut goo: Query<(Entity, &mut Spreading, &mut Transform)>,
+    mut commands: Commands,
+) {
+    for (entity, mut spread, mut transform) in &mut goo {
+        spread.0 = (spread.0 + time.delta_secs() / 0.4).min(1.0);
+        transform.scale = Vec3::splat(0.3 + 0.7 * spread.0.sqrt());
+        if spread.0 >= 1.0 {
+            commands.entity(entity).remove::<Spreading>();
+        }
+    }
+}
+
 fn spin_pickups(time: Res<Time>, mut pickups: Query<(&Pickup, &mut Transform)>) {
     let t = time.elapsed_secs();
     for (pickup, mut transform) in &mut pickups {
@@ -756,8 +833,7 @@ fn flashes(
             Flash::Gas { at, radius, secs } => {
                 // A cloud of puffs that swell, drift up and thin out.
                 for i in 0..10 {
-                    let angle =
-                        i as f32 / 10.0 * std::f32::consts::TAU + rng.random_range(-0.3..0.3);
+                    let angle = i as f32 / 10.0 * TAU + rng.random_range(-0.3..0.3);
                     let out = Vec3::new(angle.cos(), 0.0, angle.sin())
                         * rng.random_range(0.2..radius * 0.75);
                     let size = rng.random_range(0.6..1.1);

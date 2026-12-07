@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use super::{
     RunClock, draft,
     loadout::Vigor,
-    zombies::{Born, FixedWave, Mind, Spawner, Zombie, spawn_zombie},
+    zombies::{Born, FixedWave, Mind, Spawner, Still, Zombie, spawn_zombie},
 };
 use crate::server::noise::{Noise, NoiseKind};
 use crate::{
@@ -30,8 +30,8 @@ pub(super) fn plugin(app: &mut App) {
     )
     .console_command(
         "zombie",
-        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>] [perk <name>]... [calm]",
-        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random), perk gives it a perk (keen_ears, frenzy, regrowth, armored, virulent, volatile, thick_skull, rise_again; repeat for more), calm makes it head for the keep and go by what it sees and hears instead. It walks straight, at its kind's pace, unlike the weaving horde",
+        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>] [perk <name>]... [calm] [still]",
+        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random), perk gives it a perk (keen_ears, frenzy, regrowth, armored, virulent, volatile, thick_skull, rise_again; repeat for more), calm makes it head for the keep and go by what it sees and hears instead, still makes it stand where it is and never swing (for tests). It walks straight, at its kind's pace, unlike the weaving horde",
     )
     .console_command(
         "wave",
@@ -276,7 +276,7 @@ pub fn test_commands(
                     print.write(Print::error(format!("no zombie perk called '{bad}'")));
                     continue;
                 }
-                spawn_zombie(
+                let zombie = spawn_zombie(
                     &mut commands,
                     Born {
                         mind,
@@ -287,6 +287,9 @@ pub fn test_commands(
                         ..Born::new(id, wave, 0, at)
                     },
                 );
+                if cmd.args.iter().any(|a| a == "still") {
+                    commands.entity(zombie).insert(Still);
+                }
             }
             _ => {}
         }

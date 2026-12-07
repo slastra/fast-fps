@@ -77,7 +77,8 @@ src/
     rules.rs       Game modes: `mode`, the `Rules`, `Died`, and the other hooks a mode uses.
     duel.rs        The duel game mode (`mode duel`): rounds, marks, who's in and out.
     survival/      Survival's rules: waves, zombies and their kinds and minds, the grid they
-                   find their way on (nav.rs), what they hear, bites (infection.rs), zombie
+                   find their way on (nav.rs), what they hear, bites (infection.rs), the
+                   bloater's goo (goo.rs), zombie
                    perks and special waves (perks.rs, waves.rs), going down, drops, the draft,
                    ammo effects, limbs, and its lines in the game's log.
     admin.rs       Who runs a dedicated server's game, and their commands from afar.

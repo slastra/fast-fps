@@ -37,12 +37,8 @@ pub fn limb_at(local: Vec3, scale: f32) -> Option<u8> {
     // As if on a 1.8 m body, from the feet up.
     let local = Vec3::new(local.x / scale, (local.y + 0.9) / scale - 0.9, local.z);
     let right = local.x > 0.0;
-    // Well out at the side, above the shins: an arm hanging there (a
-    // brute's fists hang well below its hips).
-    if local.x.abs() > 0.28 && local.y > -0.7 {
-        Some(if right { Mob::ARM_R } else { Mob::ARM_L })
     // Below the hips (0.72 m up): a leg.
-    } else if local.y < -0.18 {
+    if local.y < -0.18 {
         Some(if right { Mob::LEG_R } else { Mob::LEG_L })
     // Shoulder height, out past the chest: an arm, reaching or hanging.
     } else if (0.15..0.6).contains(&local.y) && local.x.abs() > 0.16 {
@@ -108,17 +104,6 @@ mod tests {
         // man's waist.
         assert_eq!(limb_at(Vec3::new(0.1, -0.12, -0.2), 1.11), Some(Mob::LEG_R));
         assert_eq!(limb_at(Vec3::new(0.1, -0.12, -0.2), 1.0), None);
-    }
-
-    #[test]
-    fn a_hand_hanging_at_the_side_is_an_arm_not_a_leg() {
-        // A 2 m brute's fist, 0.7 m up and half a meter out on its right.
-        let scale = 2.0 / 1.8;
-        assert_eq!(limb_at(Vec3::new(0.5, -0.2, 0.0), scale), Some(Mob::ARM_R));
-        // Its leg, below and nearer in.
-        assert_eq!(limb_at(Vec3::new(0.2, -0.4, 0.0), scale), Some(Mob::LEG_R));
-        // A person's hand at their left side.
-        assert_eq!(limb_at(Vec3::new(-0.36, -0.1, 0.0), 1.0), Some(Mob::ARM_L));
     }
 
     #[test]

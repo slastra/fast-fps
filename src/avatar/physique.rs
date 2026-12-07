@@ -146,6 +146,13 @@ impl Physique {
         frame.offset(Bone::Hips).y + frame.offset(Bone::Torso).y + frame.offset(Bone::Head).y
             - 0.02 * self.scale()
     }
+
+    /// How far its body reaches out from its middle, round about: the
+    /// round of a solid body for others to bump into (`avatar/mob.rs`,
+    /// `server/survival/infection.rs`). Weight widens it most.
+    pub fn radius(&self) -> f32 {
+        (0.22 + 0.13 * self.weight) * self.scale()
+    }
 }
 
 /// One of a kind's bodies: its shape, and the colors of its top and

@@ -122,6 +122,7 @@ How scripts run:
 | `tp X Y Z` | Teleport yourself. Y is your body's center; standing on flat ground is 0.9. |
 | `look YAW PITCH` | Set view angles in degrees. Yaw 0 looks toward -Z, 90 toward -X. Pitch up is positive. |
 | `spin DEG_PER_SEC` | Turn steadily, for motion artifacts. `spin 0` stops. |
+| `walk SECS [RIGHT FORWARD]`, `jump` | Move yourself as the keys would: walk forward (or that way) for SECS, jump. For checking what stops you. |
 | `fire [N]` | Pull the trigger N times (as fast as the weapon allows). |
 | `weapon NAME`, `zoom LEVEL` | Switch weapon; set the sniper scope level (0 is unscoped). |
 | `bot [X Y Z YAW]`, `bot_do ID ORDER [ARG]` | Spawn and direct practice bots. See below. |

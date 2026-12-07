@@ -16,7 +16,7 @@ pub mod probe;
 mod showgun;
 mod switches;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use avian3d::prelude::*;
 use bevy::{
@@ -24,9 +24,12 @@ use bevy::{
     render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
 };
 
+use bevy_ahoy::prelude::{Jump, Movement};
+use bevy_enhanced_input::prelude::{Action, ActionMock, ContextActivity, MockSpan, TriggerState};
+
 use crate::{
     console::{ConsoleAppExt, ConsoleCommand, Print, ScriptHold},
-    player::{LocalPlayer, ViewRig},
+    player::{LocalPlayer, PlayerInput, ViewRig},
     weapon::ScriptedFire,
 };
 
@@ -55,6 +58,12 @@ pub(super) fn plugin(app: &mut App) {
     .console_command("tp", "<x> <y> <z>", "teleport your character")
     .console_command("look", "<yaw> <pitch>", "set view angles in degrees")
     .console_command("spin", "<deg/s>", "turn steadily; 0 stops")
+    .console_command(
+        "walk",
+        "<secs> [right forward]",
+        "hold the movement keys from a script: forward, or that way (1 0 is right)",
+    )
+    .console_command("jump", "", "jump, from a script")
     .console_command("fire", "[shots]", "pull the trigger from a script")
     .console_command(
         "fire_alt",
@@ -99,7 +108,12 @@ fn scene_commands(
     mut spin: ResMut<Spin>,
     mut scripted_fire: ResMut<ScriptedFire>,
     mut pending_look: ResMut<PendingLook>,
-    mut player: Single<(&mut Transform, &mut Position, &mut LinearVelocity), With<LocalPlayer>>,
+    mut player: Single<
+        (Entity, &mut Transform, &mut Position, &mut LinearVelocity),
+        With<LocalPlayer>,
+    >,
+    movement: Query<Entity, With<Action<Movement>>>,
+    jump: Query<Entity, With<Action<Jump>>>,
 ) {
     for cmd in cmds.read() {
         let numbers: Vec<f32> = cmd.args.iter().filter_map(|a| a.parse().ok()).collect();
@@ -121,7 +135,7 @@ fn scene_commands(
                     continue;
                 };
                 let at = Vec3::new(x, y, z);
-                let (transform, position, velocity) = &mut *player;
+                let (_, transform, position, velocity) = &mut *player;
                 transform.translation = at;
                 position.0 = at;
                 velocity.0 = Vec3::ZERO;
@@ -149,6 +163,37 @@ fn scene_commands(
                 }
             }
             "spin" => spin.0 = numbers.first().copied().unwrap_or(0.0),
+            "jump" => {
+                commands
+                    .entity(player.0)
+                    .insert(ContextActivity::<PlayerInput>::new(true));
+                for action in &jump {
+                    commands.entity(action).insert(ActionMock::new(
+                        TriggerState::Fired,
+                        true,
+                        MockSpan::Updates(2),
+                    ));
+                }
+            }
+            "walk" => {
+                let secs = numbers.first().copied().unwrap_or(1.0);
+                let way = match numbers[..] {
+                    [_, x, y] => Vec2::new(x, y),
+                    _ => Vec2::Y,
+                };
+                // Under the harness the mouse is never captured, so the
+                // keys are off (`player/input.rs`); turn them on to walk.
+                commands
+                    .entity(player.0)
+                    .insert(ContextActivity::<PlayerInput>::new(true));
+                for action in &movement {
+                    commands.entity(action).insert(ActionMock::new(
+                        TriggerState::Fired,
+                        way,
+                        Duration::from_secs_f32(secs.max(0.0)),
+                    ));
+                }
+            }
             _ => {}
         }
     }
