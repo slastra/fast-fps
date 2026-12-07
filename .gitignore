@@ -7,3 +7,6 @@
 
 # The web harness's node_modules (scripts/web-harness/)
 node_modules
+
+# Blender saves a backup beside each file
+*.blend1

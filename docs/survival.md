@@ -55,15 +55,16 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
   round when there's another way in. `show_nav` draws the grid.
 - **Kinds.** Each has its own two glowing dot eyes, so you can tell them apart at night,
   and its own way of moving: walkers limp and list with an arm hanging, runners lunge in a
-  long stride with their arms flung out, brutes stomp, bloaters waddle on squat legs, and
+  long stride with their arms flung out, brutes stomp, bloaters roll along on short legs, and
   leapers go about in a low, splayed crouch. Walkers, runners, brutes, crawlers and leapers
   are people (`avatar/physique.rs`): each kind has eight bodies, men and women of its own
   build in its own clothes (office wear, tracksuits, a brute's bulk, a crawler's rags), and
-  every zombie is one of them (`survival/looks.rs`). The bloater is modeled on its own
-  (`survival/forms.rs`, checked against its concept sheet with `fit`). Every zombie is hit
+  every zombie is one of them (`survival/looks.rs`). The bloater is modeled in Blender
+  (`art/blender/bloater.py`, read by `avatar/model.rs`; checked against its concept sheet
+  with `fit`). Every zombie is hit
   where it's drawn: a person's hitbox is as tall as they are (1.6 to 2 m), with the head
-  where theirs is, and the leaper (1.1 m crouched) and the bloater (1.3 m tall, 1.5 m
-  across) have their own. A hit rocks a zombie back and slows it for a moment (a brute hardly
+  where theirs is, and the leaper (1.1 m crouched) and the bloater (1.5 m tall, round
+  as its belly) have their own. A hit rocks a zombie back and slows it for a moment (a brute hardly
   notices), and a headshot snaps its head back. The dead fall, settle, and after a while sink
   into the ground. Effects tint a zombie's body: orange burning, blue chilled, pale ice
   frozen.
@@ -260,7 +261,7 @@ The mode is contained: the rest of the game knows nothing of zombies or cards.
 | | |
 |---|---|
 | `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `perks.rs` (which perks join a run, rolling them, and Regrowth, Rise Again and Volatile, unit tested), `infection.rs` (bites and their drain), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
-| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait), `forms.rs` (the bloater's body), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `bites.rs` (being bitten, on the HUD), `perks.rs` (each zombie perk: name, tier, card text), `marks.rs` (perks drawn on the body, elites' size), `perk_card.rs` (the new-perk card), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
+| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait, the bloater's model), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `bites.rs` (being bitten, on the HUD), `perks.rs` (each zombie perk: name, tier, card text), `marks.rs` (perks drawn on the body, elites' size), `perk_card.rs` (the new-perk card), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
 | `src/config.rs` | `SURVIVAL_*`: wave size, breather lengths, drop rates, bleed-out, revive, how long zombies stay quiet, hunt unseen and look round; wave size and growth, the extra per player, the horde's health, each zombie's pace and lane; `NOISE_*`: how far each noise carries |
 | `src/server/noise.rs` | The `Noise` message any mode can hear: shots, knife swings, explosions, running and landing |
 

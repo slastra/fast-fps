@@ -38,6 +38,7 @@ use crate::{
     },
     survival::{
         cracks::{CRACKS, DOORS, entry},
+        looks::BLOATER_BODY,
         perks::{self, ARMORED, FRENZY, THICK_SKULL, VIRULENT},
         protocol::{
             BLOATER, BRUTE, BRUTES, CRAWLER, Fallen, Flash, LEAPER, Perks, RUNNER, RUSH, WALKER,
@@ -515,6 +516,17 @@ fn standing_hitbox(height: f32) -> Collider {
     )])
 }
 
+/// The bloater: as tall as its model (1.5 m) and as round as its belly,
+/// set forward where the belly is, the feet where they are.
+fn bloater_hitbox() -> Collider {
+    let (height, radius) = (1.5, 0.42);
+    Collider::compound(vec![(
+        Vec3::new(0.0, (height - 1.8) / 2.0, -0.1),
+        Quat::IDENTITY,
+        Collider::capsule(radius, height - 2.0 * radius),
+    )])
+}
+
 /// A body lying along the ground, head first: a crawler's, or a zombie's
 /// that lost a leg. Shoot low.
 pub fn crawling_hitbox() -> Collider {
@@ -681,16 +693,14 @@ pub fn spawn_zombie(commands: &mut Commands, born: Born) {
         LEAPER => {
             zombie.insert((hitbox_shape(true), OwnHitbox { head_line: 0.12 }));
         }
-        // A belly 1.5 m across on squat legs, 1.3 m tall, its little head on
-        // top from 1.2 m.
+        // A belly pushed out in front on short legs, 1.5 m tall, its head
+        // where its body's is (`looks::BLOATER_BODY`).
         BLOATER => {
             zombie.insert((
-                Collider::compound(vec![(
-                    Vec3::new(0.0, -0.3, 0.0),
-                    Quat::IDENTITY,
-                    Collider::sphere(0.72),
-                )]),
-                OwnHitbox { head_line: 0.3 },
+                bloater_hitbox(),
+                OwnHitbox {
+                    head_line: BLOATER_BODY.head_line(),
+                },
             ));
         }
         _ => {}

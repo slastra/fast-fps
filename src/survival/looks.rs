@@ -5,33 +5,53 @@
 //! Walkers, runners, brutes, crawlers and leapers are people
 //! (`avatar/physique.rs`): each kind has [`VARIANTS`] bodies, men and women
 //! of its own build in its own clothes, and every zombie is one of them.
-//! The bloater is modeled on its own (`forms.rs`), boils and all.
+//! The bloater is modeled in Blender (`art/blender/bloater.py`), boils and
+//! all, on the skeleton of [`BLOATER_BODY`].
+
+use std::sync::OnceLock;
 
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
-use super::{
-    forms,
-    protocol::{BLOATER, BRUTE, CRAWLER, LEAPER, RUNNER, WALKER},
-};
-use crate::avatar::{
-    anim::Gait,
-    mob::{MobLook, MobLookAppExt, VARIANTS},
-    physique::{Physique, Variant},
-    rig::{Bone, Eyes, Form, Look},
+use super::protocol::{BLOATER, BRUTE, CRAWLER, LEAPER, RUNNER, WALKER};
+use crate::{
+    avatar::{
+        anim::Gait,
+        mob::{MobLook, MobLookAppExt, VARIANTS},
+        model,
+        physique::{Physique, Variant},
+        rig::{Bone, Eyes, Form, Look},
+    },
+    kit::Part,
 };
 
-/// A zombie drawn as `form`, its eyes (and anything else on it that glows)
-/// in `glow`.
-const fn zombie(form: Form, glow: Color) -> Look {
-    let grey = Color::srgb(0.4, 0.42, 0.36);
-    Look {
-        eyes: Eyes::Dots,
-        form: Some(form),
-        physique: None,
-        ..Look::new(grey, grey, glow)
-    }
+/// The bloater's body: short, hugely heavy, short in the arm and leg. Its
+/// model is built on this skeleton (the numbers at the top of
+/// `art/blender/bloater.py`), and it's hit as tall as it is.
+pub const BLOATER_BODY: Physique = Physique {
+    height: 1.68,
+    shoulders: 1.1,
+    weight: 1.6,
+    arms: 0.92,
+    legs: 0.82,
+    ..Physique::MALE
+};
+
+/// The bloater's model, read once.
+fn bloater_parts() -> Vec<(Bone, Part)> {
+    static PARTS: OnceLock<Vec<(Bone, Part)>> = OnceLock::new();
+    PARTS
+        .get_or_init(|| model::read(include_bytes!("../../assets/models/bloater.glb")))
+        .clone()
 }
+
+/// Its eyes and boils are in the model, glowing.
+const BLOATER_FORM: Form = Form {
+    parts: bloater_parts,
+    eyes: [0.0; 3],
+    spread: 0.0,
+    eye: 0.0,
+};
 
 /// A zombie that's one of its kind's people, its eyes in `glow`.
 const fn person(glow: Color) -> Look {
@@ -157,6 +177,8 @@ pub fn variant(kind: u8, n: u8) -> Variant {
             worn(0.3, 0.25, 0.2),
             worn(0.2, 0.18, 0.16),
         ),
+        // One body, modeled (`BLOATER_BODY`).
+        BLOATER => (BLOATER_BODY, worn(0.35, 0.38, 0.65), worn(0.2, 0.21, 0.25)),
         _ => (base, worn(0.5, 0.5, 0.5), worn(0.2, 0.2, 0.22)),
     };
     Variant {
@@ -202,17 +224,17 @@ pub fn gait(kind: u8) -> Gait {
             reach_short: 0.5,
             ..unarmed
         },
-        // Squat legs set wide under the belly, knees out, hands low at its
-        // sides; 1.3 m tall, inside its own hitbox (`server/survival/zombies.rs`).
+        // A heavy, rolling walk on short straight legs, hands reaching low
+        // round the belly; 1.5 m tall, inside its own hitbox
+        // (`server/survival/zombies.rs`).
         BLOATER => Gait {
-            shamble: 0.55,
-            stomp: 0.4,
-            squat: 0.4,
-            stance: 0.28,
-            splay: 1.0,
-            reach_low: 0.3,
-            reach_short: 0.5,
-            reach_wide: 0.8,
+            shamble: 0.3,
+            stomp: 0.5,
+            stance: 0.04,
+            splay: 0.2,
+            reach_low: 0.75,
+            reach_short: 0.55,
+            reach_wide: 0.35,
             ..unarmed
         },
         // Crouched low and splayed, arms wide, ready to spring; low enough
@@ -262,7 +284,11 @@ pub(super) fn plugin(app: &mut App) {
         // Its boils glow with its eyes.
         (
             BLOATER,
-            zombie(forms::BLOATER, Color::srgb(1.0, 0.55, 0.15)),
+            Look {
+                form: Some(BLOATER_FORM),
+                physique: Some(BLOATER_BODY),
+                ..person(Color::srgb(0.75, 1.0, 0.3))
+            },
         ),
         (LEAPER, person(Color::srgb(1.0, 0.35, 0.4))),
     ];

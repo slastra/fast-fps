@@ -11,6 +11,7 @@
 pub mod anim;
 mod ik;
 pub mod mob;
+pub mod model;
 pub mod physique;
 mod ragdoll;
 pub mod rig;

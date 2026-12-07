@@ -8,7 +8,9 @@
 //! triangles, not entities. Its colors are in the mesh (vertex colors), so
 //! one plain material draws all of it.
 
-use bevy::prelude::*;
+use std::sync::Arc;
+
+use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology, prelude::*};
 use rand::rngs::StdRng;
 
 use crate::lowpoly;
@@ -24,6 +26,8 @@ enum Shape {
     Ball(Vec3),
     /// Cross-sections up y, and how many sides each has.
     Loft(Vec<lowpoly::Ring>, u32),
+    /// Triangles modeled elsewhere (`avatar/model.rs`), in place.
+    Tris(Arc<[[Vec3; 3]]>),
 }
 
 #[derive(Clone, Debug)]
@@ -46,35 +50,9 @@ impl Part {
         self
     }
 
-    /// Moved by `by`.
-    pub fn at(mut self, by: [f32; 3]) -> Self {
-        self.at += Vec3::from(by);
-        self
-    }
-
     /// Rolled about the z axis (a gun's barrel), radians.
     pub fn roll(mut self, roll: f32) -> Self {
         self.roll = roll;
-        self
-    }
-
-    /// Tilted about the x axis, nose up, radians.
-    pub fn tilt(mut self, tilt: f32) -> Self {
-        self.tilt = tilt;
-        self
-    }
-
-    /// Turned about the y axis, radians, after its tilt and roll.
-    pub fn yaw(mut self, yaw: f32) -> Self {
-        self.yaw = yaw;
-        self
-    }
-
-    /// A tube with this many flat sides (8 unless said).
-    pub fn sides(mut self, n: u32) -> Self {
-        if let Shape::Tube(back, front, length, _) = self.shape {
-            self.shape = Shape::Tube(back, front, length, n.max(3));
-        }
         self
     }
 
@@ -112,25 +90,10 @@ pub fn t(back: f32, front: f32, length: f32, at: [f32; 3], color: Color) -> Part
     part(Shape::Tube(back, front, length, 8), at, 0.0, color)
 }
 
-/// A tube standing up along y, from `bottom` radius to `top`, its middle at
-/// `at`: a limb, a neck.
-pub fn up(bottom: f32, top: f32, length: f32, at: [f32; 3], color: Color) -> Part {
-    // A tube along z, turned so its back (+z) end points down.
-    t(bottom, top, length, at, color).tilt(std::f32::consts::FRAC_PI_2)
-}
-
 /// An outline drawn from the side as (z, y) points, `width` across x.
 pub fn s(width: f32, outline: &[(f32, f32)], color: Color) -> Part {
     let outline = outline.iter().map(|&(z, y)| Vec2::new(z, y)).collect();
     part(Shape::Slab(outline, width), [0.0; 3], 0.0, color)
-}
-
-/// An outline drawn from the front as (x, y) points, `depth` along z: a
-/// shirt's ragged hem, an apron, a strap.
-pub fn f(depth: f32, outline: &[(f32, f32)], color: Color) -> Part {
-    // A side outline turned a quarter about y: its z becomes -x.
-    let outline: Vec<(f32, f32)> = outline.iter().map(|&(x, y)| (-x, y)).collect();
-    s(depth, &outline, color).yaw(-std::f32::consts::FRAC_PI_2)
 }
 
 /// A faceted ball with these radii along x, y and z.
@@ -151,6 +114,12 @@ pub fn loft(rings: &[[f32; 4]], sides: u32, color: Color) -> Part {
         })
         .collect();
     part(Shape::Loft(rings, sides.max(3)), [0.0; 3], 0.0, color)
+}
+
+/// Triangles modeled elsewhere, in place: a piece of a body made in Blender
+/// (`avatar/model.rs`).
+pub fn tris(tris: Arc<[[Vec3; 3]]>, color: Color) -> Part {
+    part(Shape::Tris(tris), [0.0; 3], 0.0, color)
 }
 
 /// One part's faceted mesh, in place.
@@ -185,6 +154,15 @@ pub fn mesh(part: &Part, rng: &mut StdRng) -> Mesh {
         Shape::Loft(rings, sides) => {
             lowpoly::facet(lowpoly::loft(rings, *sides), part.color, 0.08, rng)
         }
+        Shape::Tris(tris) => {
+            let positions: Vec<[f32; 3]> = tris.iter().flatten().map(|v| v.to_array()).collect();
+            let mesh = Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::default(),
+            )
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+            lowpoly::facet(mesh, part.color, 0.08, rng)
+        }
         Shape::Ball(radii) => lowpoly::facet(
             Sphere::new(1.0)
                 .mesh()
@@ -205,50 +183,4 @@ pub fn mesh(part: &Part, rng: &mut StdRng) -> Mesh {
 /// All of `parts` as one mesh.
 pub fn merge(parts: &[Part], rng: &mut StdRng) -> Mesh {
     lowpoly::merge(parts.iter().map(|p| mesh(p, rng)))
-}
-
-#[cfg(test)]
-mod tests {
-    use rand::SeedableRng;
-
-    use super::*;
-
-    fn bounds(mesh: &Mesh) -> (Vec3, Vec3) {
-        lowpoly::positions(mesh)
-            .into_iter()
-            .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)))
-    }
-
-    #[test]
-    fn a_front_outline_lies_across_x_and_is_thin_in_z() {
-        let mut rng = StdRng::seed_from_u64(1);
-        let hem = f(
-            0.02,
-            &[(-0.3, 0.0), (0.3, 0.0), (0.3, 0.5), (-0.3, 0.5)],
-            Color::WHITE,
-        );
-        let (lo, hi) = bounds(&mesh(&hem, &mut rng));
-        assert!(
-            (lo.x + 0.3).abs() < 0.01 && (hi.x - 0.3).abs() < 0.01,
-            "{lo} {hi}"
-        );
-        assert!(hi.z - lo.z < 0.025, "{lo} {hi}");
-    }
-
-    #[test]
-    fn an_upright_tube_stands_along_y_wider_at_the_bottom() {
-        let mut rng = StdRng::seed_from_u64(1);
-        let leg = up(0.1, 0.05, 0.6, [0.0, 0.0, 0.0], Color::WHITE);
-        let m = mesh(&leg, &mut rng);
-        let (lo, hi) = bounds(&m);
-        assert!((hi.y - lo.y - 0.6).abs() < 0.01, "{lo} {hi}");
-        let width_at = |y: f32| {
-            lowpoly::positions(&m)
-                .into_iter()
-                .filter(|p| (p.y - y).abs() < 0.01)
-                .map(|p| p.x.abs())
-                .fold(0.0, f32::max)
-        };
-        assert!(width_at(lo.y) > width_at(hi.y) * 1.5);
-    }
 }

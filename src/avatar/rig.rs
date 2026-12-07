@@ -268,10 +268,11 @@ pub struct Look {
     pub hide: &'static [Bone],
     /// Boxes added to bones (a bloater's belly).
     pub extras: &'static [Extra],
-    /// Drawn from the shape kit instead of the player's boxes.
+    /// Drawn from the shape kit (or a model, `model.rs`) instead of the
+    /// player's boxes, on the physique's skeleton if it has one.
     pub form: Option<Form>,
     /// Drawn as a male or female body shaped by these numbers, on a
-    /// skeleton sized by them (`physique.rs`), ahead of `form`.
+    /// skeleton sized by them (`physique.rs`), unless it has a `form`.
     pub physique: Option<Physique>,
 }
 
@@ -286,7 +287,8 @@ pub const GLOWS: u8 = 1;
 #[derive(Clone, Copy, Debug)]
 pub struct Form {
     pub parts: fn() -> Vec<(Bone, Part)>,
-    /// Where the eyes sit, between them, in the head's frame (they face -z).
+    /// Where the eyes sit, between them, in the head's frame (they face -z);
+    /// none if `eye` is 0 (a model with its own).
     pub eyes: [f32; 3],
     /// How far apart the eyes are, and how big.
     pub spread: f32,
@@ -316,6 +318,9 @@ impl Look {
     /// Its kit parts by bone, and where its eyes go (between them, how far
     /// apart, how big), if it's built from the kit.
     fn kit(&self) -> Option<(Vec<(Bone, Part)>, ([f32; 3], f32, f32))> {
+        if let Some(f) = self.form {
+            return Some(((f.parts)(), (f.eyes, f.spread, f.eye)));
+        }
         if let Some(p) = &self.physique {
             let paints = Paints {
                 top: self.body,
@@ -326,7 +331,7 @@ impl Look {
             parts.retain(|(bone, _)| !self.hide.contains(bone));
             return Some((parts, physique::eyes(p)));
         }
-        self.form.map(|f| ((f.parts)(), (f.eyes, f.spread, f.eye)))
+        None
     }
 }
 
@@ -560,7 +565,7 @@ fn layout(look: &Look) -> Vec<(Slot, Vec3)> {
                     plan.push((Slot::Form(bone, glows), Vec3::ZERO));
                 }
             }
-            if bone == Bone::Head {
+            if bone == Bone::Head && *eye > 0.0 {
                 for side in [-1.0, 1.0] {
                     let at = Vec3::from(*eyes) + Vec3::X * spread / 2.0 * side;
                     plan.push((Slot::Glow(bone, Vec3::new(*eye, *eye, 0.04)), at));

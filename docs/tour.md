@@ -36,8 +36,8 @@ src/
   survival/      Co-op survival (`mode survival`), shared and as you see it.
     cards.rs       The card table, and what a hand of cards adds up to.
     cracks.rs      The cracks (opened breaches in the wall), the keep's doors.
-    looks.rs       Each kind of zombie: its eight bodies, dot eyes, gait.
-    forms.rs       The bloater's body, modeled part by part.
+    looks.rs       Each kind of zombie: its eight bodies (the bloater's modeled), dot eyes,
+                   gait.
     sounds.rs      Groans, the leaper's screech, the drums and gong, breaking stone, and more.
     protocol.rs    Survival's wire types.
     hud.rs         The tracker, the wave banner, teammates, being down, the revive prompt,
@@ -110,6 +110,7 @@ src/
     anim.rs        Turns "moving at this speed, crouched, aiming up" into a pose.
     physique.rs    People's bodies from a handful of numbers (height, head, shoulders,
                    bust, waist, hips, weight, limbs, hair): a male and a female form.
+    model.rs       Bodies modeled in Blender, one piece per bone, read from a built-in .glb.
     ragdoll.rs     Physics corpses, and limbs that have come off.
     mob.rs         Bodies for a mode's enemies (`Mob`): up to eight per kind, each a
                    shared set of meshes; limbs a mob has lost fall off.
@@ -149,7 +150,8 @@ scripts/
   web-harness.sh Run console scripts in the browser version, in Chrome.
 tests/harness/   The scripted scenarios, and suite.txt listing what check.sh runs.
 cfg/             Console scripts for players (cfg/bots.cfg).
-assets/          The HUD font and its license, sounds, the cards' icons.
+assets/          The HUD font and its license, sounds, the cards' icons, models (models/).
+art/blender/     Models built in Blender by script (bloater.py), and export.py to the game.
 ```
 
 ## What happens when you shoot someone
