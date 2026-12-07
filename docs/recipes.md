@@ -163,31 +163,6 @@ on their own and mix them in: see `pump` and `bolt` in `scripts/sounds.py`.
 
 Check: by ear. The harness can't hear.
 
-## Model a body in Blender
-
-A zombie kind (or any rigged body) can be modeled in Blender instead of built from numbers.
-The bloater is the example: `art/blender/bloater.py` builds it, `art/blender/export.py`
-writes `assets/models/bloater.glb`, and `src/avatar/model.rs` reads it.
-
-1. Pick its skeleton: a `Physique` (height, limbs, shoulders, weight) whose `frame()` puts
-   the joints where you want them. Put the same joint positions at the top of the Blender
-   script; `bloater.py` works them out from the physique's numbers.
-2. Model one object per rig bone, named after it (`Hips`, `Torso`, `Head`, `UpperArmL`,
-   `ForearmL`, `ThighL`, `ShinL`, and the `R`s), each with its origin on that bone's joint
-   and no rotation or scale. It faces -Y with its feet on z = 0, and its left is +X. Color
-   it with flat materials; one named `glow` lights up in the kind's glow color, so model the
-   eyes in it.
-3. Run the script, then `export.py`, inside Blender (`Scripting > Run Script`, or the Blender
-   MCP). Commit the script, the `.blend` and the `.glb`.
-4. In `src/survival/looks.rs`, give the kind a `Look` with `form` set to a `Form` whose
-   `parts` reads the `.glb` with `model::read(include_bytes!(...))` (see `bloater_parts`),
-   `eye: 0.0` (its eyes are modeled), and `physique` set to the same physique.
-5. Give it a hitbox as tall as the model in `server/survival/zombies.rs`, with its head
-   line from the physique, and tune its `Gait` in `looks.rs` so the pose suits the body.
-
-Check: `inspect <kind> front` (and `left`, `back`, `three`) to look at it, and `fit` against
-its concept sheet (`scripts/ref-masks.py` cuts the outlines) in `tests/harness/fit.cfg`.
-
 ## Sync a new value to every player
 
 Example: every player has a `Coins(u32)` everyone can see.

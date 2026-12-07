@@ -2,89 +2,19 @@
 //! dot eyes in a color of its own (so kinds can be told apart by their eyes
 //! at night), and its gait.
 //!
-//! Walkers, runners, brutes, crawlers and leapers are people
-//! (`avatar/physique.rs`): each kind has [`VARIANTS`] bodies, men and women
-//! of its own build in its own clothes, and every zombie is one of them.
-//! The bloater is modeled in Blender (`art/blender/bloater.py`), boils and
-//! all, on the skeleton of [`BLOATER_BODY`].
-
-use std::sync::OnceLock;
+//! Every kind is people (`avatar/physique.rs`): each has [`VARIANTS`]
+//! bodies, men and women of its own build in its own clothes, and every
+//! zombie is one of them. A bloater's boils are glowing boxes on its belly.
 
 use bevy::prelude::*;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
 use super::protocol::{BLOATER, BRUTE, CRAWLER, LEAPER, RUNNER, WALKER};
-use crate::{
-    avatar::{
-        anim::Gait,
-        mob::{MobLook, MobLookAppExt, VARIANTS},
-        model,
-        physique::{Physique, Variant},
-        rig::{Bone, Eyes, Form, Look},
-    },
-    kit::Part,
-};
-
-/// The bloater's body: short, hugely heavy, short in the arm and leg. Its
-/// model is built on this skeleton (the numbers at the top of
-/// `art/blender/bloater.py`), and it's hit as tall as it is.
-pub const BLOATER_BODY: Physique = Physique {
-    height: 1.68,
-    shoulders: 1.1,
-    weight: 1.6,
-    arms: 0.92,
-    legs: 0.82,
-    ..Physique::MALE
-};
-
-/// The bloater's model, read once.
-fn bloater_parts() -> Vec<(Bone, Part)> {
-    static PARTS: OnceLock<Vec<(Bone, Part)>> = OnceLock::new();
-    PARTS
-        .get_or_init(|| model::read(include_bytes!("../../assets/models/bloater.glb")))
-        .clone()
-}
-
-/// Its eyes and boils are in the model, glowing.
-const BLOATER_FORM: Form = Form {
-    parts: bloater_parts,
-    eyes: [0.0; 3],
-    spread: 0.0,
-    eye: 0.0,
-};
-
-/// How tall the brute's model is, and where its neck is, above its feet.
-pub const BRUTE_HEIGHT: f32 = 2.0;
-pub const BRUTE_NECK: f32 = 1.76;
-
-/// The brute's skeleton: its model (`art/blender/brute.py`, generated from
-/// its concept sheet) has a long trunk on short legs, so this skeleton's
-/// joints, fitted to its hips, shoulders, neck and knees, take a 2.7 m
-/// scale. The model itself is [`BRUTE_HEIGHT`] tall, and so is its hitbox.
-pub const BRUTE_BODY: Physique = Physique {
-    height: 2.7,
-    legs: 0.658,
-    arms: 1.10,
-    shoulders: 0.80,
-    hips: 1.10,
-    ..Physique::MALE
-};
-
-/// The brute's model, read once.
-fn brute_parts() -> Vec<(Bone, Part)> {
-    static PARTS: OnceLock<Vec<(Bone, Part)>> = OnceLock::new();
-    PARTS
-        .get_or_init(|| model::read(include_bytes!("../../assets/models/brute.glb")))
-        .clone()
-}
-
-/// A prisoner in an orange jumpsuit, one arm grown into a club, its eyes in
-/// the model.
-const BRUTE_FORM: Form = Form {
-    parts: brute_parts,
-    eyes: [0.0; 3],
-    spread: 0.0,
-    eye: 0.0,
+use crate::avatar::{
+    anim::Gait,
+    mob::{MobLook, MobLookAppExt, VARIANTS},
+    physique::{Physique, Variant},
+    rig::{Bone, Extra, Eyes, Look, Paint},
 };
 
 /// A zombie that's one of its kind's people, its eyes in `glow`.
@@ -103,10 +33,15 @@ fn worn(r: f32, g: f32, b: f32) -> Color {
 }
 
 /// Body number `n` of `kind`: the same every time, on every machine. Half
-/// are women.
+/// are women (a quarter of the brutes and bloaters).
 pub fn variant(kind: u8, n: u8) -> Variant {
     let mut rng = StdRng::seed_from_u64(u64::from(kind) << 8 | u64::from(n % VARIANTS));
-    let female = n % 2 == 1;
+    let women = if matches!(kind, BRUTE | BLOATER) {
+        4
+    } else {
+        2
+    };
+    let female = n % women == 1;
     let base = if female {
         Physique::FEMALE
     } else {
@@ -165,8 +100,25 @@ pub fn variant(kind: u8, n: u8) -> Variant {
                 suit,
             )
         }
-        // One body, modeled (`BRUTE_BODY`).
-        BRUTE => (BRUTE_BODY, worn(0.66, 0.3, 0.17), worn(0.66, 0.3, 0.17)),
+        // Huge, top-heavy, a small head on broad shoulders, in a prison
+        // jumpsuit.
+        BRUTE => {
+            let suit = worn(between(0.6, 0.7), between(0.27, 0.33), 0.17);
+            (
+                Physique {
+                    height: between(tall(1.92), tall(2.02)),
+                    head: between(0.86, 0.94),
+                    shoulders: between(1.25, 1.38),
+                    chest: between(1.2, 1.35),
+                    weight: between(0.3, 0.6),
+                    limbs: between(1.3, 1.5),
+                    arms: between(1.05, 1.12),
+                    ..base
+                },
+                suit,
+                suit,
+            )
+        }
         // Wasted, long-armed, the legs gone (`crawler_look`).
         CRAWLER => (
             Physique {
@@ -193,8 +145,32 @@ pub fn variant(kind: u8, n: u8) -> Variant {
             worn(0.3, 0.25, 0.2),
             worn(0.2, 0.18, 0.16),
         ),
-        // One body, modeled (`BLOATER_BODY`).
-        BLOATER => (BLOATER_BODY, worn(0.35, 0.38, 0.65), worn(0.2, 0.21, 0.25)),
+        // Short and hugely heavy, short in the arm and leg, the belly
+        // straining a shirt; its boils are on the belly (`BOILS`).
+        BLOATER => {
+            let shirts = [
+                worn(0.35, 0.38, 0.65),
+                worn(0.78, 0.75, 0.64),
+                worn(0.55, 0.26, 0.22),
+                worn(0.42, 0.46, 0.32),
+            ];
+            (
+                // All about the same size, men and women, so the boils
+                // sit on every belly.
+                Physique {
+                    height: between(1.66, 1.74),
+                    head: between(1.0, 1.08),
+                    shoulders: between(1.05, 1.15),
+                    weight: between(1.55, 1.65),
+                    arms: between(0.9, 0.95),
+                    legs: between(0.8, 0.86),
+                    hair: hair + between(0.0, 0.3),
+                    ..base
+                },
+                shirts[n as usize / 2 % shirts.len()],
+                worn(0.2, 0.21, 0.25),
+            )
+        }
         _ => (base, worn(0.5, 0.5, 0.5), worn(0.2, 0.2, 0.22)),
     };
     Variant {
@@ -230,19 +206,21 @@ pub fn gait(kind: u8) -> Gait {
             reach_wide: 0.45,
             ..unarmed
         },
-        // Heavy arms held low and close, not reaching far.
+        // Hunched over its club arm, which drags and swings at its side
+        // and comes down alone in a slam; a slow, heavy plod. The chained
+        // hand reaches, low and close.
         BRUTE => Gait {
-            shamble: 0.2,
-            lean: 0.12,
+            lean: 0.22,
             stomp: 1.0,
             stance: 0.06,
             reach_low: 0.3,
             reach_short: 0.5,
+            club: 1.0,
+            plod: 0.6,
             ..unarmed
         },
         // A heavy, rolling walk on short straight legs, hands reaching low
-        // round the belly; 1.5 m tall, inside its own hitbox
-        // (`server/survival/zombies.rs`).
+        // round the belly.
         BLOATER => Gait {
             shamble: 0.3,
             stomp: 0.5,
@@ -280,8 +258,33 @@ fn variants(kind: u8) -> fn(u8) -> Variant {
     match kind {
         WALKER => |n| variant(WALKER, n),
         RUNNER => |n| variant(RUNNER, n),
+        BRUTE => |n| variant(BRUTE, n),
         CRAWLER => |n| variant(CRAWLER, n),
+        BLOATER => |n| variant(BLOATER, n),
         _ => |n| variant(LEAPER, n),
+    }
+}
+
+/// A bloater's boils: glowing lumps over its belly, in its eyes' color, in
+/// the torso's frame. Its waist is the frame's origin; the belly is fullest
+/// just above it, half a meter out in front, and curves back toward the
+/// sides and up to the chest (`physique::body`). Each sits just under that
+/// surface, so it shows as a lump.
+const BOILS: &[Extra] = &[
+    boil([0.08, 0.06, -0.48], 0.08),
+    boil([-0.15, 0.1, -0.39], 0.065),
+    boil([0.18, 0.13, -0.32], 0.055),
+    boil([-0.04, 0.19, -0.28], 0.05),
+    boil([-0.28, 0.02, -0.26], 0.06),
+    boil([0.26, 0.0, -0.28], 0.05),
+];
+
+const fn boil(center: [f32; 3], size: f32) -> Extra {
+    Extra {
+        bone: Bone::Torso,
+        size: [size, size, size * 0.7],
+        center,
+        paint: Paint::Glow,
     }
 }
 
@@ -294,21 +297,13 @@ pub(super) fn plugin(app: &mut App) {
     let looks = [
         (WALKER, person(Color::srgb(1.0, 0.25, 0.15))),
         (RUNNER, person(Color::srgb(1.0, 0.85, 0.2))),
-        (
-            BRUTE,
-            Look {
-                form: Some(BRUTE_FORM),
-                physique: Some(BRUTE_BODY),
-                ..person(Color::srgb(0.9, 0.2, 1.0))
-            },
-        ),
+        (BRUTE, person(Color::srgb(0.9, 0.2, 1.0))),
         (CRAWLER, crawler),
         // Its boils glow with its eyes.
         (
             BLOATER,
             Look {
-                form: Some(BLOATER_FORM),
-                physique: Some(BLOATER_BODY),
+                extras: BOILS,
                 ..person(Color::srgb(0.75, 1.0, 0.3))
             },
         ),
@@ -321,8 +316,7 @@ pub(super) fn plugin(app: &mut App) {
                 look,
                 gun: false,
                 gait: gait(kind),
-                // The bloater and the brute are one body each, modeled.
-                vary: (!matches!(kind, BLOATER | BRUTE)).then(|| variants(kind)),
+                vary: Some(variants(kind)),
             },
         );
     }

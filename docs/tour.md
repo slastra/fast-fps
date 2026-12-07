@@ -110,7 +110,6 @@ src/
     anim.rs        Turns "moving at this speed, crouched, aiming up" into a pose.
     physique.rs    People's bodies from a handful of numbers (height, head, shoulders,
                    bust, waist, hips, weight, limbs, hair): a male and a female form.
-    model.rs       Bodies modeled in Blender, one piece per bone, read from a built-in .glb.
     ragdoll.rs     Physics corpses, and limbs that have come off.
     mob.rs         Bodies for a mode's enemies (`Mob`): up to eight per kind, each a
                    shared set of meshes; limbs a mob has lost fall off.
@@ -150,8 +149,7 @@ scripts/
   web-harness.sh Run console scripts in the browser version, in Chrome.
 tests/harness/   The scripted scenarios, and suite.txt listing what check.sh runs.
 cfg/             Console scripts for players (cfg/bots.cfg).
-assets/          The HUD font and its license, sounds, the cards' icons, models (models/).
-art/blender/     Models built in Blender by script (bloater.py), and export.py to the game.
+assets/          The HUD font and its license, sounds, the cards' icons.
 ```
 
 ## What happens when you shoot someone

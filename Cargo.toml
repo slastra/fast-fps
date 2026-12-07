@@ -19,7 +19,6 @@ rand = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tracing = { version = "0.1", features = ["max_level_debug", "release_max_level_warn"] }
 # Reading bodies modeled in Blender (avatar/model.rs); already in the tree through Bevy.
-gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 
 # Natively: UDP for players, plus a WebTransport socket for browser players on
 # dedicated servers, which runs on tokio (net/transport.rs).

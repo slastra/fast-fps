@@ -266,33 +266,11 @@ pub struct Look {
     /// Bones drawn without their boxes (a crawler's legs). The bones are
     /// still there, so the skeleton and ragdoll work the same.
     pub hide: &'static [Bone],
-    /// Boxes added to bones (a bloater's belly).
+    /// Boxes added to bones, in its bone's frame: a bloater's glowing boils.
     pub extras: &'static [Extra],
-    /// Drawn from the shape kit (or a model, `model.rs`) instead of the
-    /// player's boxes, on the physique's skeleton if it has one.
-    pub form: Option<Form>,
     /// Drawn as a male or female body shaped by these numbers, on a
-    /// skeleton sized by them (`physique.rs`), unless it has a `form`.
+    /// skeleton sized by them (`physique.rs`).
     pub physique: Option<Physique>,
-}
-
-/// A body modeled with the shape kit (`kit.rs`): each bone's parts, in that
-/// bone's frame, merged into one mesh per bone (and one for whatever on it
-/// glows, its parts tagged [`GLOWS`]). The bones are the players',
-/// so it animates and falls as a ragdoll the same way.
-/// The tag for a form's part that glows (a bloater's boils), in the eyes'
-/// color.
-pub const GLOWS: u8 = 1;
-
-#[derive(Clone, Copy, Debug)]
-pub struct Form {
-    pub parts: fn() -> Vec<(Bone, Part)>,
-    /// Where the eyes sit, between them, in the head's frame (they face -z);
-    /// none if `eye` is 0 (a model with its own).
-    pub eyes: [f32; 3],
-    /// How far apart the eyes are, and how big.
-    pub spread: f32,
-    pub eye: f32,
 }
 
 impl Look {
@@ -305,7 +283,6 @@ impl Look {
             eyes: Eyes::Visor,
             hide: &[],
             extras: &[],
-            form: None,
             physique: None,
         }
     }
@@ -318,9 +295,6 @@ impl Look {
     /// Its kit parts by bone, and where its eyes go (between them, how far
     /// apart, how big), if it's built from the kit.
     fn kit(&self) -> Option<(Vec<(Bone, Part)>, ([f32; 3], f32, f32))> {
-        if let Some(f) = self.form {
-            return Some(((f.parts)(), (f.eyes, f.spread, f.eye)));
-        }
         if let Some(p) = &self.physique {
             let paints = Paints {
                 top: self.body,
@@ -446,7 +420,7 @@ pub fn spawn_with(
             .filter(|p| p.0.bone() == def.bone)
             .map(|p| (&p.0, p.1))
         {
-            let is_glow = matches!(slot, Slot::Glow(..) | Slot::Form(_, true));
+            let is_glow = matches!(slot, Slot::Glow(..));
             let reuse = shared
                 .as_ref()
                 .and_then(|s| s.meshes.get(box_index).cloned());
@@ -507,18 +481,19 @@ pub fn spawn_with(
     }
 }
 
-/// One drawn piece of a body: a box, a bone's kit parts, or an eye.
+/// One drawn piece of a body: a box, a bone's kit parts, or something
+/// glowing (an eye, a boil).
 enum Slot {
     Box(Bone, Vec3, Paint),
-    /// A bone's kit parts: those that glow, or the rest.
-    Form(Bone, bool),
+    /// A bone's kit parts.
+    Form(Bone),
     Glow(Bone, Vec3),
 }
 
 impl Slot {
     fn bone(&self) -> Bone {
         match self {
-            Slot::Box(b, ..) | Slot::Form(b, _) | Slot::Glow(b, _) => *b,
+            Slot::Box(b, ..) | Slot::Form(b) | Slot::Glow(b, _) => *b,
         }
     }
 
@@ -536,11 +511,11 @@ impl Slot {
                 lowpoly::block(*size, color, 0.08, rng)
             }
             Slot::Glow(_, size) => Cuboid::from_size(*size).into(),
-            Slot::Form(bone, glows) => {
+            Slot::Form(bone) => {
                 let all = forms.get_or_insert_with(|| look.kit().map_or_else(Vec::new, |k| k.0));
                 let mine: Vec<Part> = all
                     .iter()
-                    .filter(|(b, p)| b == bone && (p.tag == GLOWS) == *glows)
+                    .filter(|(b, _)| b == bone)
                     .map(|(_, p)| p.clone())
                     .collect();
                 kit::merge(&mine, rng)
@@ -557,13 +532,8 @@ fn layout(look: &Look) -> Vec<(Slot, Vec3)> {
     for def in &SKELETON {
         let bone = def.bone;
         if let Some((parts, (eyes, spread, eye))) = &formed {
-            for glows in [false, true] {
-                if parts
-                    .iter()
-                    .any(|(b, p)| *b == bone && (p.tag == GLOWS) == glows)
-                {
-                    plan.push((Slot::Form(bone, glows), Vec3::ZERO));
-                }
+            if parts.iter().any(|(b, _)| *b == bone) {
+                plan.push((Slot::Form(bone), Vec3::ZERO));
             }
             if bone == Bone::Head && *eye > 0.0 {
                 for side in [-1.0, 1.0] {
@@ -587,10 +557,12 @@ fn layout(look: &Look) -> Vec<(Slot, Vec3)> {
             }
         }
         for e in look.extras.iter().filter(|e| e.bone == bone) {
-            plan.push((
-                Slot::Box(bone, Vec3::from(e.size), e.paint),
-                Vec3::from(e.center),
-            ));
+            let size = Vec3::from(e.size);
+            let slot = match e.paint {
+                Paint::Glow => Slot::Glow(bone, size),
+                paint => Slot::Box(bone, size, paint),
+            };
+            plan.push((slot, Vec3::from(e.center)));
         }
     }
     plan
@@ -605,23 +577,10 @@ pub fn posed(look: &Look, seed: u64, pose: &super::anim::RigPose) -> Mesh {
     let meshes = layout(look).into_iter().map(|(slot, center)| {
         let mesh = match &slot {
             Slot::Glow(_, size) => lowpoly::block(*size, look.glow, 0.0, &mut rng),
-            Slot::Form(_, true) => tint(slot.mesh(look, &mut rng, &mut forms), look.glow),
             _ => slot.mesh(look, &mut rng, &mut forms),
         };
         let (pos, rot) = frames[slot.bone().index()];
         mesh.transformed_by(Transform::from_translation(pos + rot * center).with_rotation(rot))
     });
     lowpoly::merge(meshes)
-}
-
-/// `mesh` all one color.
-fn tint(mut mesh: Mesh, color: Color) -> Mesh {
-    use bevy::mesh::VertexAttributeValues;
-    let c = color.to_linear().to_f32_array();
-    if let Some(VertexAttributeValues::Float32x4(colors)) =
-        mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
-    {
-        colors.iter_mut().for_each(|v| *v = c);
-    }
-    mesh
 }

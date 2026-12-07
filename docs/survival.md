@@ -56,15 +56,15 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
 - **Kinds.** Each has its own two glowing dot eyes, so you can tell them apart at night,
   and its own way of moving: walkers limp and list with an arm hanging, runners lunge in a
   long stride with their arms flung out, brutes stomp, bloaters roll along on short legs, and
-  leapers go about in a low, splayed crouch. Walkers, runners, brutes, crawlers and leapers
-  are people (`avatar/physique.rs`): each kind has eight bodies, men and women of its own
-  build in its own clothes (office wear, tracksuits, a brute's bulk, a crawler's rags), and
-  every zombie is one of them (`survival/looks.rs`). The bloater is modeled in Blender
-  (`art/blender/bloater.py`, read by `avatar/model.rs`; checked against its concept sheet
-  with `fit`). Every zombie is hit
-  where it's drawn: a person's hitbox is as tall as they are (1.6 to 2 m), with the head
-  where theirs is, and the leaper (1.1 m crouched) and the bloater (1.5 m tall, round
-  as its belly) have their own. A hit rocks a zombie back and slows it for a moment (a brute hardly
+  leapers go about in a low, splayed crouch. Every kind is people (`avatar/physique.rs`):
+  each has eight bodies, men and women of its own build in its own clothes (office wear,
+  tracksuits, a brute's prison jumpsuit, a bloater's straining shirt, a crawler's rags), and
+  every zombie is one of them (`survival/looks.rs`). A bloater's glowing boils are boxes on
+  its belly (`Look::extras`). A brute's right arm is a club: it hangs and swings low as it
+  plods, and strikes alone, raised over the shoulder and brought down as the blow lands
+  (`Gait::club`, `Gait::plod`). Every zombie is hit where it's drawn: a person's hitbox is as
+  tall as they are (1.6 to 2 m), with the head where theirs is; the bloater's is as round as
+  its belly and set forward under it, and the leaper (1.1 m crouched) has its own. A hit rocks a zombie back and slows it for a moment (a brute hardly
   notices), and a headshot snaps its head back. The dead fall, settle, and after a while sink
   into the ground. Effects tint a zombie's body: orange burning, blue chilled, pale ice
   frozen.

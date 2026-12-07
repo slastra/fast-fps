@@ -91,6 +91,8 @@ fn gait(
                 "reach_low" => &mut g.reach_low,
                 "reach_short" => &mut g.reach_short,
                 "reach_wide" => &mut g.reach_wide,
+                "club" => &mut g.club,
+                "plod" => &mut g.plod,
                 _ => {
                     print.write(Print::error(format!("gait has no '{field}'")));
                     break;

@@ -360,6 +360,8 @@ fn posed_anim(
         "swing" => {
             a.reach = 1.0;
             a.swing = 1.0;
+            // The phase runs through the server's 0.7 s swing.
+            a.swing_age = a.phase * 0.7;
         }
         "crawl" => {
             walking(&mut a);

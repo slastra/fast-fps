@@ -1,5 +1,5 @@
 //! The shape kit things are modeled from in code: the guns
-//! (`weapon/armory.rs`) and the horde (`survival/forms.rs`). Boxes, tubes,
+//! (`weapon/armory.rs`) and people (`avatar/physique.rs`). Boxes, tubes,
 //! balls, and outlines drawn from the side or the front and given a
 //! thickness. Each is faceted, every face its own shade, and an outline's
 //! beveled edges come out a little lighter, as if worn.
@@ -8,9 +8,7 @@
 //! triangles, not entities. Its colors are in the mesh (vertex colors), so
 //! one plain material draws all of it.
 
-use std::sync::Arc;
-
-use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology, prelude::*};
+use bevy::prelude::*;
 use rand::rngs::StdRng;
 
 use crate::lowpoly;
@@ -26,8 +24,6 @@ enum Shape {
     Ball(Vec3),
     /// Cross-sections up y, and how many sides each has.
     Loft(Vec<lowpoly::Ring>, u32),
-    /// Triangles modeled elsewhere (`avatar/model.rs`), in place.
-    Tris(Arc<[[Vec3; 3]]>),
 }
 
 #[derive(Clone, Debug)]
@@ -116,12 +112,6 @@ pub fn loft(rings: &[[f32; 4]], sides: u32, color: Color) -> Part {
     part(Shape::Loft(rings, sides.max(3)), [0.0; 3], 0.0, color)
 }
 
-/// Triangles modeled elsewhere, in place: a piece of a body made in Blender
-/// (`avatar/model.rs`).
-pub fn tris(tris: Arc<[[Vec3; 3]]>, color: Color) -> Part {
-    part(Shape::Tris(tris), [0.0; 3], 0.0, color)
-}
-
 /// One part's faceted mesh, in place.
 pub fn mesh(part: &Part, rng: &mut StdRng) -> Mesh {
     let mesh = match &part.shape {
@@ -153,15 +143,6 @@ pub fn mesh(part: &Part, rng: &mut StdRng) -> Mesh {
         }
         Shape::Loft(rings, sides) => {
             lowpoly::facet(lowpoly::loft(rings, *sides), part.color, 0.08, rng)
-        }
-        Shape::Tris(tris) => {
-            let positions: Vec<[f32; 3]> = tris.iter().flatten().map(|v| v.to_array()).collect();
-            let mesh = Mesh::new(
-                PrimitiveTopology::TriangleList,
-                RenderAssetUsages::default(),
-            )
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-            lowpoly::facet(mesh, part.color, 0.08, rng)
         }
         Shape::Ball(radii) => lowpoly::facet(
             Sphere::new(1.0)

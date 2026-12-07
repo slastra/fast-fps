@@ -249,8 +249,8 @@ fn limb(sections: &[(f32, f32)], color: Color) -> Part {
     loft(&rings, 6, color)
 }
 
-/// A body's parts, each in its bone's frame (see the bone frames in
-/// `survival/forms.rs`, here scaled by its [`Frame`]).
+/// A body's parts, each in its bone's frame, scaled by its [`Frame`]: the
+/// joint is the origin, the body faces -z, and +x is its right.
 pub fn body(p: &Physique, paints: &Paints) -> Vec<(Bone, Part)> {
     let s = p.scale();
     let frame = p.frame();

@@ -57,7 +57,6 @@ impl MobLook {
                     body: v.top,
                     trim: v.bottom,
                     physique: Some(v.physique),
-                    form: None,
                     ..self.look
                 }
             }

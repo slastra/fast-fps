@@ -50,6 +50,9 @@ pub struct AvatarAnim {
     /// 1 with both arms reaching forward (a mob), and 1 mid-swing.
     pub reach: f32,
     pub swing: f32,
+    /// Seconds since the current swing began (0 between swings), to time a
+    /// club's blow to the server's (`server/survival/zombies.rs`).
+    pub swing_age: f32,
     /// 1 flat on the ground, pulling along with the arms (a crawling mob).
     pub crawl: f32,
     /// How a mob moves, fixed for its life ([`Gait`]), and which side it
@@ -90,6 +93,7 @@ impl Default for AvatarAnim {
             down: 0.0,
             reach: 0.0,
             swing: 0.0,
+            swing_age: 0.0,
             crawl: 0.0,
             gait: Gait::default(),
             side: 1.0,
@@ -137,6 +141,34 @@ pub struct Gait {
     pub reach_low: f32,
     pub reach_short: f32,
     pub reach_wide: f32,
+    /// The right arm is a heavy club, 0 to 1: it hangs and swings low
+    /// instead of reaching, pulls the body over toward it, and strikes
+    /// alone, raised over the shoulder and brought down as the blow lands,
+    /// the other arm out for balance.
+    pub club: f32,
+    /// A heavy, deliberate walk, 0 to 1: fewer, longer steps at the same
+    /// speed, each foot lingering where it lands.
+    pub plod: f32,
+}
+
+/// How much slower a plodding walk steps (`Gait::plod`).
+fn cadence(g: &Gait) -> f32 {
+    1.0 - 0.4 * g.plod
+}
+
+/// Where a club is in its blow, `age` seconds into a swing, as an angle
+/// up from hanging straight down, forward over the top: raised up and
+/// back over the shoulder, then brought down ahead as the blow lands
+/// (the server's `SWING_LANDS`, 0.3 s), and left there.
+pub fn club_arc(age: f32) -> f32 {
+    let up = 3.6;
+    if age < 0.2 {
+        up * smoothstep(0.0, 0.2, age)
+    } else if age < 0.32 {
+        up - (up - 0.5) * smoothstep(0.2, 0.32, age)
+    } else {
+        0.5
+    }
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -177,10 +209,17 @@ pub fn advance(
         a.down.smooth_nudge(&flag(Pose::DOWN), 6.0, dt);
         a.reach.smooth_nudge(&flag(Pose::REACH), 10.0, dt);
         a.swing.smooth_nudge(&flag(Pose::SWING), 14.0, dt);
+        a.swing_age = if pose.has(Pose::SWING) {
+            a.swing_age + dt
+        } else {
+            0.0
+        };
         a.crawl.smooth_nudge(&flag(Pose::CRAWL), 8.0, dt);
 
         let speed = Vec2::new(a.vel.x, a.vel.z).length();
-        a.phase = (a.phase + stride_freq(speed) * smoothstep(0.1, 0.6, speed) * dt).fract();
+        a.phase = (a.phase
+            + stride_freq(speed) * cadence(&a.gait) * smoothstep(0.1, 0.6, speed) * dt)
+            .fract();
 
         let in_air = pose.has(Pose::AIR);
         if a.was_air && !in_air {
@@ -295,12 +334,13 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
     let gait = (speed / RUN_SPEED).clamp(0.0, 1.0);
     // Sized so a planted foot matches ground speed mid-stance, up to the
     // reach of the leg. Past that the feet slide, which reads fine at a sprint.
-    let stride = (speed / (TAU * stride_freq(speed))).min(0.36 * leg_k)
+    let stride = (speed / (TAU * stride_freq(speed) * cadence(&a.gait))).min(0.36 * leg_k)
         * (1.0 + a.gait.stride)
         * (1.0 - 0.3 * a.crouch)
         * ground;
     let lift = (0.05 + 0.2 * gait) * moving;
-    let cycle = a.phase * TAU;
+    // A plod lingers where each foot lands (the stride's ends, 0 and half).
+    let cycle = a.phase * TAU - 0.4 * a.gait.plod * (2.0 * a.phase * TAU).sin();
     let breathe = (a.time * 1.6).sin();
     let forward = (-a.vel.z / RUN_SPEED).clamp(-1.0, 1.0);
     let sideways = (a.vel.x / RUN_SPEED).clamp(-1.0, 1.0);
@@ -336,7 +376,9 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
     let twist = 0.1 * moving * cycle.cos() * dir.z;
     let hips_rot = Quat::from_rotation_y(twist * (1.0 + crawl))
         * Quat::from_rotation_x(-0.1 * forward * ground - 1.42 * crawl)
-        * Quat::from_rotation_z(-0.08 * sideways * ground + 0.07 * g.shamble * a.side);
+        * Quat::from_rotation_z(
+            -0.08 * sideways * ground + 0.07 * g.shamble * a.side - 0.05 * g.club,
+        );
     bones[Bone::Hips.index()] = Transform {
         translation: hips_pos,
         rotation: hips_rot,
@@ -383,7 +425,7 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
     // twist so the shoulders stay square to the target.
     let torso_local = Quat::from_rotation_x(
         -0.3 * a.crouch - 0.45 * a.down + 0.3 * a.pitch + a.flinch.x - g.lean,
-    ) * Quat::from_rotation_z(a.flinch.y + 0.08 * g.shamble * a.side)
+    ) * Quat::from_rotation_z(a.flinch.y + 0.08 * g.shamble * a.side - 0.12 * g.club)
         // Empty hands face square on; a gun turns the shoulders side-on.
         * Quat::from_rotation_y(-if g.unarmed { 0.0 } else { hold.blade } - twist);
     let torso_rot = hips_rot * torso_local;
@@ -393,7 +435,7 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
     let aim = Quat::from_rotation_x(a.pitch);
     let loll = g.shamble * (0.3 * a.side + 0.12 * (a.time * 1.3).sin());
     let head_rot = aim
-        * Quat::from_rotation_x(0.7 * a.flinch.x - 0.5 * g.shamble + 0.7 * a.snap)
+        * Quat::from_rotation_x(0.7 * a.flinch.x - 0.5 * g.shamble - 0.3 * g.club + 0.7 * a.snap)
         * Quat::from_rotation_z(0.7 * a.flinch.y + loll);
     bones[Bone::Head.index()].rotation = torso_rot.inverse() * head_rot;
 
@@ -469,6 +511,26 @@ pub fn compute(a: &AvatarAnim) -> RigPose {
         (
             left_hand.lerp(out(-1.0, Bone::UpperArmL), reach),
             right_hand.lerp(out(1.0, Bone::UpperArmR), reach),
+        )
+    } else {
+        (left_hand, right_hand)
+    };
+    // A club arm hangs nearly straight, swinging heavily against the
+    // stride rather than reaching; it swings alone, up over the shoulder
+    // and down as the blow lands, the other arm thrown out for balance.
+    let (left_hand, right_hand) = if g.club > 0.0 {
+        let shoulder = torso_pos + torso_rot * fr.offset(Bone::UpperArmR);
+        let length = 0.94 * (fr.arm.0 + fr.arm.1);
+        let sway = 0.35 * moving * (cycle + PI).sin();
+        let blow = smoothstep(0.0, 1.0, a.swing);
+        let angle = sway * (1.0 - blow) + club_arc(a.swing_age) * blow;
+        let club = shoulder
+            + torso_rot * (length * Vec3::new(0.12, -angle.cos(), -angle.sin()) + Vec3::Z * 0.03);
+        let balance = torso_pos
+            + torso_rot * (fr.offset(Bone::UpperArmL) + reach_k * Vec3::new(-0.38, -0.28, -0.12));
+        (
+            left_hand.lerp(balance, blow * g.club),
+            right_hand.lerp(club, g.club),
         )
     } else {
         (left_hand, right_hand)
@@ -623,7 +685,10 @@ mod tests {
                     reach_low: 0.3 * a.hide,
                     reach_short: 0.2 * a.flinch.x,
                     reach_wide: 0.2 * a.holster,
+                    club: if a.phase > 0.45 { 1.0 } else { 0.0 },
+                    plod: a.land,
                 },
+                swing_age: a.phase * 0.7,
                 side: if a.crouch > 0.5 { -1.0 } else { 1.0 },
                 snap: if a.phase > 0.7 { 1.0 } else { 0.0 },
                 weapon: a.weapon,

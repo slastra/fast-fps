@@ -37,8 +37,8 @@ pub fn limb_at(local: Vec3, scale: f32) -> Option<u8> {
     // As if on a 1.8 m body, from the feet up.
     let local = Vec3::new(local.x / scale, (local.y + 0.9) / scale - 0.9, local.z);
     let right = local.x > 0.0;
-    // Well out at the side, above the shins: an arm hanging there (the
-    // brute's club fist hangs to its knees).
+    // Well out at the side, above the shins: an arm hanging there (a
+    // brute's fists hang well below its hips).
     if local.x.abs() > 0.28 && local.y > -0.7 {
         Some(if right { Mob::ARM_R } else { Mob::ARM_L })
     // Below the hips (0.72 m up): a leg.
@@ -112,8 +112,8 @@ mod tests {
 
     #[test]
     fn a_hand_hanging_at_the_side_is_an_arm_not_a_leg() {
-        // The brute's club fist, 0.7 m up and half a meter out on its right.
-        let scale = crate::survival::looks::BRUTE_HEIGHT / 1.8;
+        // A 2 m brute's fist, 0.7 m up and half a meter out on its right.
+        let scale = 2.0 / 1.8;
         assert_eq!(limb_at(Vec3::new(0.5, -0.2, 0.0), scale), Some(Mob::ARM_R));
         // Its leg, below and nearer in.
         assert_eq!(limb_at(Vec3::new(0.2, -0.4, 0.0), scale), Some(Mob::LEG_R));
