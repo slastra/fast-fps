@@ -38,9 +38,16 @@ const LEAP_TELL: f32 = 0.6;
 /// How high the arc goes, and its speed over the ground.
 const LEAP_HEIGHT: f32 = 1.4;
 const LEAP_SPEED: f32 = 12.0;
-/// It stays put this long after landing, and waits this long between leaps.
+/// It stays put this long after landing, and waits this long between leaps
+/// (less in later waves: [`leap_wait`]).
 const LEAP_RECOVER: f32 = 0.6;
 const LEAP_WAIT: f32 = 3.5;
+
+/// Seconds between a leaper's leaps in wave `wave`: from wave 8, when they
+/// first come, a little less each wave, down to half.
+pub fn leap_wait(wave: u16) -> f32 {
+    (LEAP_WAIT - 0.12 * f32::from(wave.saturating_sub(8))).max(LEAP_WAIT * 0.5)
+}
 /// Who the landing hits, and how hard.
 pub const LEAP_RADIUS: f32 = 1.7;
 pub const LEAP_DAMAGE: f32 = 30.0;
@@ -73,12 +80,16 @@ impl Leap {
     }
 }
 
-/// Server-only: a bloater's gas, lingering where it burst.
+/// Server-only: a bloater's gas (or a Volatile zombie's), lingering where
+/// it burst.
 #[derive(Component)]
 pub struct Gas {
     at: Vec3,
+    radius: f32,
     left: f32,
     tick: f32,
+    /// What it does to whoever is in it each half second.
+    damage: f32,
     /// Players are hurt by the bloater; zombies by whoever killed it.
     bloater: Entity,
     killer: Entity,
@@ -186,7 +197,7 @@ pub fn leap(
                 if t < LEAP_RECOVER {
                     Leap::Land { t }
                 } else {
-                    zombie.leap_wait = LEAP_WAIT;
+                    zombie.leap_wait = leap_wait(zombie.wave);
                     Leap::Ready
                 }
             }
@@ -256,19 +267,48 @@ pub fn bursts(
                 },
             );
         }
-        commands.spawn(Gas {
-            at,
-            left: GAS_SECS,
-            tick: 0.5,
-            bloater: died.victim,
-            killer,
-        });
-        flash.write(to_all(Flash::Gas {
+        let cloud = Cloud {
             at,
             radius: GAS_RADIUS,
             secs: GAS_SECS,
-        }));
+            damage: GAS_TICK,
+        };
+        release(&mut commands, &mut flash, cloud, died.victim, killer);
     }
+}
+
+/// A cloud of gas: where, how far it reaches, how long it lingers, and what
+/// it does each half second.
+pub struct Cloud {
+    pub at: Vec3,
+    pub radius: f32,
+    pub secs: f32,
+    pub damage: f32,
+}
+
+/// Gas from a zombie that died (`source`), hurting players for it and
+/// zombies for `killer`.
+pub fn release(
+    commands: &mut Commands,
+    flash: &mut MessageWriter<ToClients<Flash>>,
+    cloud: Cloud,
+    source: Entity,
+    killer: Entity,
+) {
+    commands.spawn(Gas {
+        at: cloud.at,
+        radius: cloud.radius,
+        left: cloud.secs,
+        tick: 0.5,
+        damage: cloud.damage,
+        bloater: source,
+        killer,
+    });
+    flash.write(to_all(Flash::Gas {
+        at: cloud.at,
+        radius: cloud.radius,
+        secs: cloud.secs,
+    }));
 }
 
 /// Gas hurts whoever stands in it, every half second, until it clears.
@@ -293,7 +333,7 @@ pub fn gas(
             continue;
         }
         cloud.tick = 0.5;
-        let inside = |p: &Pose| p.pos.distance(cloud.at) < GAS_RADIUS;
+        let inside = |p: &Pose| p.pos.distance(cloud.at) < cloud.radius;
         let victims: Vec<(Entity, Vec3, Entity)> = players
             .iter()
             .filter(|(_, p)| inside(p))
@@ -306,7 +346,7 @@ pub fn gas(
             )
             .collect();
         for (target, pos, by) in victims {
-            if let Some(hurt) = hits.hurt(by, target, GAS_TICK, false, WeaponKind::Grenade) {
+            if let Some(hurt) = hits.hurt(by, target, cloud.damage, false, WeaponKind::Grenade) {
                 hits.wounded(target, &hurt, Vec3::Y, pos, WeaponKind::Grenade);
             }
         }

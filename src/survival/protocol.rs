@@ -13,6 +13,7 @@ pub fn register(app: &mut App) {
         .replicate::<Offer>()
         .replicate::<Pickup>()
         .replicate::<Bitten>()
+        .replicate::<Perks>()
         .add_client_message::<PickCard>(Channel::Ordered)
         .add_client_message::<Revive>(Channel::Ordered)
         .add_server_message::<Flash>(Channel::Unreliable);
@@ -30,7 +31,37 @@ pub struct Survival {
     pub left: u16,
     /// Open cracks, one bit each, in `survival::cracks::CRACKS` order.
     pub cracks: u16,
+    /// The zombie perks that have joined the run (`survival::perks`), one
+    /// bit each.
+    pub perks: u8,
+    /// What's special about this wave: [`NORMAL`], [`RUSH`], [`BRUTES`] or
+    /// [`BLACKOUT`].
+    pub special: u8,
 }
+
+/// `Survival::special`: an ordinary wave.
+pub const NORMAL: u8 = 0;
+/// Nothing but runners, at half health.
+pub const RUSH: u8 = 1;
+/// Brutes among the walkers, and nothing else.
+pub const BRUTES: u8 = 2;
+/// The night comes down and the lamps go out until the breather.
+pub const BLACKOUT: u8 = 3;
+
+/// What a special wave is called, for the banner and the log.
+pub fn special_name(special: u8) -> Option<&'static str> {
+    match special {
+        RUSH => Some("Rush"),
+        BRUTES => Some("Brutes"),
+        BLACKOUT => Some("Blackout"),
+        _ => None,
+    }
+}
+
+/// A zombie's perks (`survival::perks`), one bit each. Replicated, so every
+/// machine can mark them on its body.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Perks(pub u8);
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {

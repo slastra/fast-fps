@@ -8,7 +8,7 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
 - **Everyone starts in the keep** with a Glock, three spare magazines and the knife, and no
   cards.
 - **Waves.** After a 5 second breather, wave 1 sends 9 walkers. Each wave after brings 6 more
-  (`9 + 6·(n−1)`), a little tougher and faster, and each player past the first adds 60% to
+  (`9 + 6·(n−1)`), each with 4% more health than the last and a little faster, and each player past the first adds 60% to
   that (three players face 20 in wave 1). At most 72 are up at once; the rest wait their turn
   at the cracks. They come through about three a second, each from another crack than the
   last, and the kinds are mixed through the wave, so two of a kind come one after the other
@@ -50,7 +50,9 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
   open. Everyone going the same way shares one map of distances to it (to a player, a noise,
   a door), and each walks straight for the farthest of the next few cells it can. One that
   gets nowhere for 2 seconds steps aside. Zombies step up what a person could, keep off the
-  sides of ramps and platforms, and fall off anything higher. `show_nav` draws the grid.
+  sides of ramps and platforms, and fall off anything higher. Where zombies die, the way gets
+  dearer to walk for a while (half as dear every 30 s), so a doorway you hold gets walked
+  round when there's another way in. `show_nav` draws the grid.
 - **Kinds.** Each has its own two glowing dot eyes, so you can tell them apart at night,
   and its own way of moving: walkers limp and list with an arm hanging, runners lunge in a
   long stride with their arms flung out, brutes stomp, bloaters waddle on squat legs, and
@@ -79,13 +81,15 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
   | Crawler | 3 | 35 | 3.4 m/s | Legless, low to the ground. Swings for 8. Aim low. | Red |
   | Bloater | 4 | 140 | 1.4 m/s | Bursts when it reaches you or is killed: up to 50 to players and zombies within 3 m, then gas that hurts anyone in it for 4 s. Pop it at range, ideally in a crowd. | Green |
   | Runner | 5 | 50 | 4.5 m/s | Swings for 10 | Yellow |
-  | Leaper | 8 | 70 | 2.6 m/s | From 3.5 to 9 m away it crouches for 0.6 s, then leaps and lands on you for 30. Sidestep the crouch. Claws for 12 up close. | Red |
+  | Leaper | 8 | 70 | 2.6 m/s | From 3.5 to 9 m away it crouches for 0.6 s, then leaps and lands on you for 30, a little more often each wave, up to twice as often. Sidestep the crouch. Claws for 12 up close. | Red |
   | Brute | 10 | 400 | 1.6 m/s | Swings for 35 | Purple |
-- **Breathers.** When a wave is cleared there are 15 seconds before the next. Everyone gets a
+- **Breathers.** When a wave is cleared there are 15 seconds before the next, 8 from wave 10
+  on. Everyone gets a
   spare magazine for every gun they own and is offered three cards (see below).
 - **Ammo is scarce.** Guns have the rounds they came with and what you find: a killed zombie
   sometimes drops an ammo box (a magazine for every gun you own; one in seven, as there are
-  so many), and now and then a medkit (one in thirty-three: 35 health back, and it cures
+  so many, and a point fewer in a hundred each wave down to 70% of that; an elite always drops
+  one), and now and then a medkit (one in thirty-three: 35 health back, and it cures
   bites). Walk over it to take it.
 - **No friendly fire.** Bots can play too, but don't count toward keeping a run alive.
 
@@ -101,6 +105,42 @@ pips over your health count the bites, and the health bar turns green. Once you'
 bitten in a run, the Antibodies card can be offered: bites drain half as fast, and every
 kill heals you 2. The game log says how many bites someone had when they went down. The
 numbers are `SURVIVAL_BITE_SECS` and `SURVIVAL_MAX_BITES` in `config.rs`.
+
+## Zombie perks
+
+From wave 5 zombies come with perks (`server/survival/perks.rs`; what each does, and the
+words on its card, in `survival/perks.rs`). Each run draws an order at the start: the three
+easy perks shuffled, then the three middle, then the two hard. Every fifth wave the next one
+joins the run's pool, a red card under the wave banner names it, says what it does, how to
+spot it and how to beat it, and about half of that wave has it. Any zombie may also come with
+perks from the pool: the chance of one is 3% for each wave past the third, at most 60%, and
+each further perk is half as likely as the last, up to three. A zombie with two or more is an
+**elite**: a tenth bigger, with burning orange eyes, and it always drops ammo.
+
+| Perk | Tier | Does | Look for | Beat it |
+|---|---|---|---|---|
+| Keen Ears | Easy | Hears noises 1.5× as far | Glowing ears | Shoot less, knife more |
+| Frenzy | Easy | Swings a third faster below half health | Red hands | Finish what you start |
+| Regrowth | Easy | Heals 3% a second after 3 s unhit, not while burning | Green glow on the chest | Keep the pressure on, or burn it |
+| Armored | Middle | Never staggers, isn't shoved, and isn't slowed by chill (freezing still stops it) | Plates on the shoulders | Freeze it, or keep your distance |
+| Virulent | Middle | Each blow is two bites | Sickly green mouth | Don't let it touch you |
+| Volatile | Middle | Bursts into a small gas cloud when it dies | Yellow blisters | Kill it at range |
+| Thick Skull | Hard | Body shots do half damage (grenades don't care) | A plate on the head | Aim for the head anyway |
+| Rise Again | Hard | Gets up once, 3 s after dying, without the perk | Purple eyes | A killing headshot, or fire, keeps it down |
+
+The marks are simple glowing shapes on the body's bones for now (`survival/marks.rs`). A
+zombie waiting to rise again counts among the wave's zombies left, so the wave can't end
+under it. The numbers are `SURVIVAL_PERK_*` and `PERK_*` in `config.rs`.
+
+## Special waves
+
+Wave 8, and every fifth wave after it, is special, in turn:
+
+- **Rush** (8, 23, ...): runners only, at half health.
+- **Brutes** (13, 28, ...): a third brutes, the rest walkers.
+- **Blackout** (18, 33, ...): night falls and the lamps go out until the breather.
+
+The wave banner says which, and the log names it.
 
 ## Going down
 
@@ -180,7 +220,8 @@ yet for whoever runs an online game):
 | Command | |
 |---|---|
 | `give_card <name>` | Take a card now, if it could be offered (`give_card Twin Belt`). |
-| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z [y]] [body n] [calm]` | A zombie now, 6 m in front of you or at x z (y up), going for the nearest player wherever they are. `body 0` to `body 7` picks which of its kind's bodies, so a script that aims at one hits the same body every run. `calm` makes it behave like one come through a crack: it heads for the keep and goes by what it sees and hears. It walks straight at its kind's pace, unlike the weaving horde, so a script can aim down its way. |
+| `zombie [walker\|runner\|brute\|crawler\|bloater\|leaper] [x z [y]] [body n] [calm] [perk <name>]...` | A zombie now, 6 m in front of you or at x z (y up), going for the nearest player wherever they are. `body 0` to `body 7` picks which of its kind's bodies, so a script that aims at one hits the same body every run. `calm` makes it behave like one come through a crack: it heads for the keep and goes by what it sees and hears. It walks straight at its kind's pace, unlike the weaving horde, so a script can aim down its way. `perk thick_skull` gives it a perk, as many times as you like. |
+| `wave <n>` | Clear the zombies and start wave n now, with its perks and its special, if it has one. |
 | `wave_size <n\|off> [steady]` | Every wave from the next brings n zombies, however many are playing. `steady` makes them walk straight, at their kind's pace, and come through 1.1 s apart, for a script that shoots them down their way in turn. `off` for the usual size. |
 | `noise <x> <z> [radius]` | A loud noise there, heard within `radius` meters (30 if not given). |
 | `show_nav` | Draw the grid zombies walk on near you (dots colored by height, jumps down in magenta) and a line to where each zombie is heading. Again to hide it. |
@@ -205,7 +246,12 @@ offline also: `mind_advance`, `mind_drift`, `mind_investigate`, `mind_hunt`, `mi
 nearest zombie looking into a noise is from it), `noises` and `heard` (noises made, and
 zombies that heard one), `nav_nodes` (places to stand on the grid), `nav_fields` (maps of
 the way somewhere made so far), `zombies_up` (zombies on their feet now) and `clumped` (pairs
-of a kind within a meter of each other). And `zombie_steps`: zombie footsteps heard so far.
+of a kind within a meter of each other); for perks, `perk_pool` (how many the run has),
+`perk_names` (`keen_ears,frenzy`, or `none`), `perk_keen_ears` and so on (zombies up with
+each), `elites`, `risers` (waiting to get up), `special` (0 none, 1 rush, 2 brutes, 3
+blackout), `zombie_hurt` and `zombie_stagger` (the most hurt zombie's lost health, and 1 if
+it's staggering). And `zombie_steps`: zombie footsteps heard so far; `perk_card`: the perk
+on the card showing, or `none`.
 
 ## Where it lives
 
@@ -213,8 +259,8 @@ The mode is contained: the rest of the game knows nothing of zombies or cards.
 
 | | |
 |---|---|
-| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `infection.rs` (bites and their drain), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
-| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait), `forms.rs` (the bloater's body), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `bites.rs` (being bitten, on the HUD), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
+| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `perks.rs` (which perks join a run, rolling them, and Regrowth, Rise Again and Volatile, unit tested), `infection.rs` (bites and their drain), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
+| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait), `forms.rs` (the bloater's body), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `bites.rs` (being bitten, on the HUD), `perks.rs` (each zombie perk: name, tier, card text), `marks.rs` (perks drawn on the body, elites' size), `perk_card.rs` (the new-perk card), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
 | `src/config.rs` | `SURVIVAL_*`: wave size, breather lengths, drop rates, bleed-out, revive, how long zombies stay quiet, hunt unseen and look round; wave size and growth, the extra per player, the horde's health, each zombie's pace and lane; `NOISE_*`: how far each noise carries |
 | `src/server/noise.rs` | The `Noise` message any mode can hear: shots, knife swings, explosions, running and landing |
 
@@ -239,6 +285,7 @@ dummies, player ragdolls), `ModeChange` and `Died`, `Kit` (owned weapons and fin
 ## What the tests can't tell you
 
 The scenarios (`survival.cfg`, `survival_down.cfg`, `survival_cards.cfg`,
-`survival_kinds.cfg`, `survival_infection.cfg` and the `survival_coop_*` pair) check that waves, cracks, going down, reviving, bleeding out, bites, the
-draft and the ammo effects work. They can't tell you whether the difficulty curve is fun,
-whether the cards are balanced, whether the bites' drain is paced right, or how a horde feels and sounds with a real mouse.
+`survival_kinds.cfg`, `survival_infection.cfg`, `survival_perks.cfg` and the `survival_coop_*` pair) check that waves, cracks, going down, reviving, bleeding out, bites, the
+draft, the ammo effects, each zombie perk and the special waves work. They can't tell you whether the difficulty curve is fun,
+whether the cards are balanced, whether the bites' drain is paced right, whether perk marks
+can be read at night or in a crowd, how dark a blackout feels, or how a horde feels and sounds with a real mouse.

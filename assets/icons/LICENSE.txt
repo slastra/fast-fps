@@ -25,3 +25,11 @@ twin-belt.png: "heavy-bullets" by delapouite
 supplies.png: "ammo-box" by sbed
 patch-up.png: "first-aid-kit" by delapouite
 antibodies.png: "antibody" by delapouite
+keen-ears.png: "human-ear" by delapouite
+frenzy.png: "enrage" by delapouite
+regrowth.png: "regeneration" by sbed
+armored.png: "shoulder-armor" by delapouite
+virulent.png: "biohazard" by lorc
+volatile.png: "poison-gas" by lorc
+thick-skull.png: "skull-shield" by lorc
+rise-again.png: "raise-zombie" by skoll

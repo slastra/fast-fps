@@ -10,6 +10,8 @@
 //! - [`drops`]: ammo boxes and medkits.
 //! - [`infection`]: zombie bites, draining health until cured.
 //! - [`kinds`]: the leaper's leap, the bloater's burst and gas.
+//! - [`perks`]: zombie perks: which join the run, who gets them, and the
+//!   ones that act by themselves.
 //! - [`draft`]: offering and taking cards.
 //! - [`loadout`]: what a player's cards give them: weapons, rounds, mods.
 //! - [`commands`]: console commands for trying things out and for tests.
@@ -31,6 +33,7 @@ mod limbs;
 mod loadout;
 mod log;
 mod nav;
+mod perks;
 mod status;
 mod waves;
 mod zombies;
@@ -65,6 +68,8 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<nav::Wanted>()
         .init_resource::<nav::ShowNav>()
         .init_resource::<hearing::Heard>()
+        .init_resource::<perks::PerkPlan>()
+        .init_resource::<perks::Risers>()
         .add_systems(
             Update,
             (
@@ -82,12 +87,17 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (zombies::spawn, hearing::hear, nav::keep_fields).chain(),
+                (zombies::spawn, hearing::hear, nav::danger, nav::keep_fields).chain(),
                 kinds::leap,
                 zombies::steer,
                 (zombies::attack, infection::bite, infection::drain).chain(),
-                kinds::bursts,
-                kinds::gas,
+                (
+                    kinds::bursts,
+                    kinds::gas,
+                    perks::deaths,
+                    perks::rise,
+                    perks::regrow,
+                ),
                 status::tick,
                 (effects::on_hit, limbs::sever).chain(),
                 effects::on_boom,
@@ -110,7 +120,7 @@ pub(super) fn plugin(app: &mut App) {
         );
     app.add_systems(
         Update,
-        (log::watch, hearing::publish)
+        (log::watch, hearing::publish, perks::publish)
             .after(commands::test_commands)
             .run_if(in_state(ClientState::Disconnected))
             .run_if(any_with_component::<Survival>),
@@ -160,6 +170,8 @@ fn start_or_stop(
     players: Query<Entity, With<Player>>,
     mut rules: ResMut<Rules>,
     mut spawner: ResMut<Spawner>,
+    mut plan: ResMut<perks::PerkPlan>,
+    mut risers: ResMut<perks::Risers>,
     mut feed: MessageWriter<ToClients<Feed>>,
     mut commands: Commands,
 ) {
@@ -171,6 +183,8 @@ fn start_or_stop(
             commands.entity(entity).remove::<Gear>();
         }
         *spawner = Spawner::default();
+        *plan = perks::PerkPlan::default();
+        risers.0.clear();
         if change.to != "survival" {
             continue;
         }
@@ -239,6 +253,8 @@ fn run(
     everyone: Query<Entity, With<Player>>,
     mut spawner: ResMut<Spawner>,
     fixed: Res<FixedWave>,
+    mut plan: ResMut<perks::PerkPlan>,
+    mut risers: ResMut<perks::Risers>,
     mut breathers: MessageWriter<draft::Breather>,
     mut waves_begun: MessageWriter<draft::WaveBegun>,
     mut commands: Commands,
@@ -248,17 +264,22 @@ fn run(
     };
     let mut run = shared.clone();
     let seen = Seen {
-        zombies: alive.iter().count() as u16 + spawner.queue.len() as u16,
+        // Rise Again zombies still to get up count too.
+        zombies: (alive.iter().count() + spawner.queue.len() + risers.0.len()) as u16,
         all_down: !players.is_empty() && players.iter().all(|p| p.3 || p.4),
     };
     match waves::step(&mut run, &mut clock.0, time.delta_secs(), &seen) {
         Some(Cue::Wave(n)) => {
             let mut rng = rand::rng();
             spawner.wave = n;
+            spawner.special = run.special;
+            run.perks = plan.pool(n);
+            spawner.pool = run.perks;
+            spawner.fresh = plan.fresh(n);
             let size = fixed
                 .size
                 .unwrap_or_else(|| waves::horde(n, players.iter().count()));
-            spawner.queue = fill_wave(n, size as usize, &mut rng);
+            spawner.queue = fill_wave(n, size as usize, run.special, &mut rng);
             spawner.timer = 0.5;
             let open = waves::cracks_open(n, CRACKS.len());
             run.cracks = (1u16 << open) - 1;
@@ -276,6 +297,8 @@ fn run(
                 commands.entity(entity).despawn();
             }
             *spawner = Spawner::default();
+            *plan = perks::PerkPlan::default();
+            risers.0.clear();
             // Everyone starts over (`set_up_players`), bots too.
             for entity in &everyone {
                 commands.entity(entity).remove::<Gear>();

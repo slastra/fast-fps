@@ -17,6 +17,7 @@ use crate::{
     server::combat::{Blast, Boom, HitLanded, Hits, blast},
     survival::{
         cards::{Ammo, Build, Combo, Perk},
+        perks::ARMORED,
         protocol::{Fallen, Flash},
     },
     weapon::{Class, WeaponKind},
@@ -86,12 +87,17 @@ pub fn on_hit(
         let Ok((mut status, mut zombie)) = zombies.get_mut(h.target) else {
             continue;
         };
-        // Every hit staggers it back a little; a brute hardly notices.
+        zombie.unhit = 0.0;
+        // Every hit staggers it back a little; a brute hardly notices, and
+        // an Armored zombie not at all.
         let heavy = zombie.kind == crate::survival::protocol::BRUTE;
+        let armored = zombie.has(ARMORED);
         let pellets = h.weapon.def().pellets.max(1) as f32;
-        zombie.stagger = zombie.stagger.max(if heavy { 0.08 } else { 0.25 });
-        zombie.shove += Vec2::new(h.dir.x, h.dir.z).normalize_or_zero()
-            * (if heavy { 0.03 } else { 0.12 } / pellets);
+        if !armored {
+            zombie.stagger = zombie.stagger.max(if heavy { 0.08 } else { 0.25 });
+            zombie.shove += Vec2::new(h.dir.x, h.dir.z).normalize_or_zero()
+                * (if heavy { 0.03 } else { 0.12 } / pellets);
+        }
         if h.weapon.def().class != Class::Gun {
             continue;
         }
@@ -102,7 +108,7 @@ pub fn on_hit(
         let target_at = h.point;
 
         // Slug Kick: shotgun pellets shove zombies back.
-        if h.weapon == WeaponKind::Shotgun && build.level(WeaponKind::Shotgun) >= 3 {
+        if h.weapon == WeaponKind::Shotgun && build.level(WeaponKind::Shotgun) >= 3 && !armored {
             zombie.shove += Vec2::new(h.dir.x, h.dir.z).normalize_or_zero() * 0.35;
         }
         // Thermal shock: a burning, chilled zombie takes a big extra hit.

@@ -109,8 +109,45 @@ pub const SURVIVAL_PACE_SPREAD: f32 = 0.15;
 /// most), so a crowd comes as a front rather than a file.
 pub const SURVIVAL_LANE: f32 = 1.0;
 /// Seconds between waves (the draft), and before the very first wave.
+/// From wave `SURVIVAL_LATE_WAVE` on, the breather is
+/// `SURVIVAL_LATE_BREATHER_SECS` instead.
 pub const SURVIVAL_BREATHER_SECS: f32 = 15.0;
 pub const SURVIVAL_FIRST_BREATHER_SECS: f32 = 5.0;
+pub const SURVIVAL_LATE_WAVE: u16 = 10;
+pub const SURVIVAL_LATE_BREATHER_SECS: f32 = 8.0;
+/// Each wave makes zombies this much tougher than the last (0.04 is 4%).
+pub const SURVIVAL_HEALTH_GROWTH: f32 = 0.04;
+/// Every this many waves another zombie perk joins the run's pool
+/// (`survival/perks.rs`), and about half that wave has it.
+pub const SURVIVAL_PERK_EVERY: u16 = 5;
+/// A zombie's chance of a perk from the pool: this much a wave past wave 3,
+/// up to `SURVIVAL_PERK_MOST`; each more perk at half the chance of the
+/// last, up to `SURVIVAL_MAX_PERKS`.
+pub const SURVIVAL_PERK_CHANCE: f32 = 0.03;
+pub const SURVIVAL_PERK_MOST: f32 = 0.6;
+pub const SURVIVAL_MAX_PERKS: u32 = 3;
+/// What the perks do: Keen Ears hears this much farther; Frenzy swings this
+/// much more often below half health; Regrowth heals this share of its
+/// health a second after this long unhit; Thick Skull takes this much of a
+/// body shot; Rise Again gets up this long after dying.
+pub const PERK_KEEN_EARS: f32 = 1.5;
+pub const PERK_FRENZY: f32 = 1.5;
+pub const PERK_REGROWTH: f32 = 0.03;
+pub const PERK_REGROWTH_AFTER: f32 = 3.0;
+pub const PERK_THICK_SKULL: f32 = 0.5;
+pub const PERK_RISE_SECS: f32 = 3.0;
+/// A Volatile zombie's gas when it dies: how far it reaches, how long it
+/// lingers, and what it does each half second.
+pub const PERK_VOLATILE_RADIUS: f32 = 1.8;
+pub const PERK_VOLATILE_SECS: f32 = 2.5;
+pub const PERK_VOLATILE_TICK: f32 = 3.0;
+/// Special waves: the first, and every this many after (rush, brutes,
+/// blackout, in turn).
+pub const SURVIVAL_SPECIAL_FROM: u16 = 8;
+pub const SURVIVAL_SPECIAL_EVERY: u16 = 5;
+/// Ammo drops thin out this much a wave, down to this share of the usual.
+pub const SURVIVAL_AMMO_FADE: f32 = 0.01;
+pub const SURVIVAL_AMMO_FLOOR: f32 = 0.7;
 /// Seconds the end of a run stays on screen before the next one starts.
 pub const SURVIVAL_OVER_SECS: f32 = 10.0;
 /// At most this many zombies at once; the rest wait at the cracks.

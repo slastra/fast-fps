@@ -14,6 +14,10 @@
 //! A zombie looks a few nodes ahead down the field and walks straight for
 //! the farthest it can (see [`NavGrid::toward`]).
 //!
+//! Where zombies die, the way costs more for a while (`Fields::danger`), so
+//! a doorway players have turned into a killing ground gets walked round
+//! when there's another way in.
+//!
 //! The grid is made from the world's colliders (`build`) the first time a
 //! run starts, and kept: the map doesn't change.
 
@@ -22,9 +26,12 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 use avian3d::prelude::*;
 use bevy::{platform::collections::HashMap, prelude::*};
 
+use super::zombies::Zombie;
 use crate::{
     config::SURVIVAL_ZOMBIE_STEP,
+    net::Pose,
     physics::Layer,
+    server::rules::Died,
     survival::protocol::Survival,
     world::{ARENA, BREACH_SIZE, BREACHES, Breach, breach},
 };
@@ -60,6 +67,12 @@ const DROP: u32 = 30;
 const EDGE: u32 = 6;
 /// Not reachable.
 pub const FAR: u32 = u32::MAX;
+/// What a zombie dying adds to the cost of walking through where it fell
+/// (and half that a step around), the most a node's danger gets to, and
+/// the seconds it takes to fade by half.
+const DANGER: f32 = 24.0;
+const DANGER_MOST: f32 = 160.0;
+const DANGER_HALF_LIFE: f32 = 30.0;
 
 /// Somewhere to stand: the surface's height, its column, and the crack it's
 /// in (or [`NO_GATE`]).
@@ -277,6 +290,13 @@ impl NavGrid {
         &all[start as usize..start as usize + count as usize]
     }
 
+    /// The nodes one step from `node`, at any height.
+    pub fn neighbors(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
+        Self::links(&self.outs, &self.out, node)
+            .iter()
+            .map(|l| l.node)
+    }
+
     /// The node someone with their feet at `feet` stands on: in their
     /// column, the highest surface not above their feet by more than a
     /// step; else the nearest node close by (they're pressed against a
@@ -345,7 +365,14 @@ impl NavGrid {
 
     /// Every node's distance to `goal`, walking only through the openings
     /// in `open` (a bit per crack).
+    #[cfg(test)]
     pub fn field(&self, goal: u32, open: u16) -> Field {
+        self.field_with(goal, open, &[])
+    }
+
+    /// [`field`](Self::field), with walking onto each node costing its
+    /// `danger` more (none for nodes past its end).
+    pub fn field_with(&self, goal: u32, open: u16, danger: &[f32]) -> Field {
         let mut dist = vec![FAR; self.nodes.len()];
         let passable = |n: u32| {
             let g = self.nodes[n as usize].gate;
@@ -362,7 +389,8 @@ impl NavGrid {
                 if !passable(l.node) {
                     continue;
                 }
-                let nd = d + l.cost;
+                let risk = danger.get(l.node as usize).map_or(0, |d| *d as u32);
+                let nd = d + l.cost + risk;
                 if nd < dist[l.node as usize] {
                     dist[l.node as usize] = nd;
                     heap.push(Reverse((nd, l.node)));
@@ -518,6 +546,10 @@ pub struct Fields {
     open: u16,
     /// How many have been made, for the probe.
     pub made: u32,
+    /// Per node, what walking there costs more for zombies having died
+    /// there lately; and when one last died.
+    pub danger: Vec<f32>,
+    pub died_at: f32,
 }
 
 impl Fields {
@@ -526,8 +558,10 @@ impl Fields {
     }
 }
 
-/// Seconds between remaking a moving player's field.
+/// Seconds between remaking a moving player's field, and any field for
+/// danger changing.
 const REFRESH: f32 = 0.25;
+const STALE: f32 = 2.0;
 /// Fields made in one frame, at most, so a burst of noise can't stall one.
 const PER_FRAME: usize = 2;
 /// A field nobody has wanted this long is dropped.
@@ -536,6 +570,49 @@ const FORGET: f32 = 5.0;
 /// The goals zombies want this frame (`zombies.rs` says which).
 #[derive(Resource, Default)]
 pub struct Wanted(pub Vec<(Goal, Vec3)>);
+
+/// A zombie died with its feet on `node`: walking there costs more, and a
+/// step round it half that.
+pub fn add_danger(grid: &NavGrid, danger: &mut Vec<f32>, node: u32) {
+    if danger.len() != grid.nodes.len() {
+        danger.resize(grid.nodes.len(), 0.0);
+    }
+    let mut bump = |n: u32, amount: f32| {
+        let d = &mut danger[n as usize];
+        *d = (*d + amount).min(DANGER_MOST);
+    };
+    bump(node, DANGER);
+    for n in grid.neighbors(node) {
+        bump(n, DANGER * 0.5);
+    }
+}
+
+/// Where zombies die gets riskier, and the risk fades.
+pub fn danger(
+    time: Res<Time>,
+    mut died: MessageReader<Died>,
+    zombies: Query<&Pose, With<Zombie>>,
+    grid: Option<Res<NavGrid>>,
+    mut fields: ResMut<Fields>,
+) {
+    let Some(grid) = grid else {
+        died.clear();
+        return;
+    };
+    let fade = 0.5f32.powf(time.delta_secs() / DANGER_HALF_LIFE);
+    for d in &mut fields.danger {
+        *d *= fade;
+    }
+    for d in died.read() {
+        let Ok(pose) = zombies.get(d.victim) else {
+            continue;
+        };
+        if let Some(node) = grid.node_at(pose.pos - Vec3::Y * 0.9) {
+            add_danger(&grid, &mut fields.danger, node);
+            fields.died_at = time.elapsed_secs();
+        }
+    }
+}
 
 /// Make the grid once the world's colliders are in, then keep the fields
 /// zombies want up to date, a couple a frame.
@@ -576,6 +653,7 @@ pub fn keep_fields(
     }
     // What to make: missing fields first, then moved players' oldest first.
     let mut todo: Vec<(f32, Goal, u32)> = Vec::new();
+    let died_at = fields.died_at;
     for &(goal, feet) in &wanted.0 {
         let Some(node) = grid.node_at(feet) else {
             continue;
@@ -583,7 +661,11 @@ pub fn keep_fields(
         match fields.kept.get_mut(&goal) {
             Some(kept) => {
                 kept.wanted = now;
-                if kept.field.goal != node && now - kept.made > REFRESH {
+                // Moved, or zombies have died since (not more than every
+                // couple of seconds for that).
+                let moved = kept.field.goal != node && now - kept.made > REFRESH;
+                let riskier = kept.made < died_at && now - kept.made > STALE;
+                if moved || riskier {
                     todo.push((kept.made, goal, node));
                 }
             }
@@ -593,7 +675,7 @@ pub fn keep_fields(
     todo.sort_by(|a, b| a.0.total_cmp(&b.0));
     todo.dedup_by_key(|t| t.1);
     for (_, goal, node) in todo.into_iter().take(PER_FRAME) {
-        let field = grid.field(node, open);
+        let field = grid.field_with(node, open, &fields.danger);
         fields.made += 1;
         fields.kept.insert(
             goal,
@@ -737,6 +819,37 @@ mod tests {
         let path = walk(&grid, &shut, south);
         assert!(
             path.iter().filter(|p| p.z.abs() < 0.5).all(|p| p.x > 0.0),
+            "{path:?}"
+        );
+    }
+
+    #[test]
+    fn a_deadly_gap_is_walked_round() {
+        let grid = grid();
+        let north = grid.node_at(Vec3::new(-6.0, 0.0, -6.0)).unwrap();
+        let south = Vec3::new(-6.0, 0.0, 6.0);
+        let mut danger = Vec::new();
+        // Zombies keep dying in the gap.
+        for x in [-3.75, -3.25, -2.75, -2.25] {
+            for _ in 0..8 {
+                let node = grid.node_at(Vec3::new(x, 0.0, 0.0)).unwrap();
+                add_danger(&grid, &mut danger, node);
+            }
+        }
+        let field = grid.field_with(north, 1, &danger);
+        let path = walk(&grid, &field, south);
+        assert!(
+            path.iter().filter(|p| p.z.abs() < 0.5).all(|p| p.x > 0.0),
+            "{path:?}"
+        );
+        // A death or two isn't worth the long way.
+        let mut few = Vec::new();
+        let node = grid.node_at(Vec3::new(-3.0, 0.0, 0.0)).unwrap();
+        add_danger(&grid, &mut few, node);
+        let field = grid.field_with(north, 1, &few);
+        let path = walk(&grid, &field, south);
+        assert!(
+            path.iter().any(|p| p.z.abs() < 0.5 && p.x < 0.0),
             "{path:?}"
         );
     }

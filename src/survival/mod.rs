@@ -18,6 +18,9 @@ mod draft_ui;
 mod forms;
 mod hud;
 pub mod looks;
+mod marks;
+mod perk_card;
+pub mod perks;
 pub mod protocol;
 pub mod scene;
 mod sounds;
@@ -53,6 +56,8 @@ pub(super) fn plugin(app: &mut App) {
     art::plugin(app);
     draft_ui::plugin(app);
     looks::plugin(app);
+    marks::plugin(app);
+    perk_card::plugin(app);
     scene::plugin(app);
     sounds::plugin(app);
     cracks::add_breaches(app);
@@ -66,6 +71,15 @@ pub(super) fn plugin(app: &mut App) {
         "<on|off>",
         "survival: hold (on) or let go of (off) the revive key, E",
     );
+}
+
+/// How long the breather after wave `cleared` lasts: shorter late in a run.
+pub fn breather_secs(cleared: u16) -> f32 {
+    if cleared >= crate::config::SURVIVAL_LATE_WAVE {
+        crate::config::SURVIVAL_LATE_BREATHER_SECS
+    } else {
+        crate::config::SURVIVAL_BREATHER_SECS
+    }
 }
 
 /// Where this player stands in the run, if one is on.

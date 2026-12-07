@@ -1,8 +1,8 @@
 //! Survival in the world: the cracks in the walls, ammo boxes and medkits,
-//! a tint on zombies that are burning, chilled or frozen, and the brief
+//! a tint on zombies that are burning, chilled or frozen, the brief
 //! flashes the server sends (shock arcs, bursts, burning ground, dust,
-//! healing). All of it is for looks; none of it touches the level's
-//! collision.
+//! healing), and a blackout wave's night. All of it is for looks; none of
+//! it touches the level's collision.
 
 use avian3d::prelude::*;
 use bevy::{light::NotShadowCaster, prelude::*};
@@ -11,7 +11,9 @@ use rand::{Rng, SeedableRng, rngs::StdRng};
 use super::{
     Me,
     cracks::CRACKS,
-    protocol::{BLOATER, BURNING, CHILLED, FROZEN, Flash, LEAPER, Pickup, PickupKind},
+    protocol::{
+        BLACKOUT, BLOATER, BURNING, CHILLED, FROZEN, Flash, LEAPER, Phase, Pickup, PickupKind,
+    },
 };
 use crate::{
     avatar::{
@@ -21,7 +23,8 @@ use crate::{
     net::{Mob, Pose},
     physics::Layer,
     render::no_shadow,
-    world::{BREACH_SIZE, breach_courses},
+    sky::{Sky, SkyKind},
+    world::{BREACH_SIZE, breach_courses, lights::LampLight},
 };
 
 pub(super) fn plugin(app: &mut App) {
@@ -41,8 +44,43 @@ pub(super) fn plugin(app: &mut App) {
                 embers,
                 flashes,
                 age_fx,
+                blackout,
             ),
         );
+}
+
+/// A blackout wave (`protocol::BLACKOUT`): night comes down and the lamps
+/// go out until the breather, then the sky that was comes back.
+fn blackout(
+    me: Res<Me>,
+    mut sky: ResMut<Sky>,
+    mut was: Local<Option<SkyKind>>,
+    mut lamps: Query<&mut Visibility, With<LampLight>>,
+) {
+    let dark = me
+        .run
+        .as_ref()
+        .is_some_and(|r| r.phase == Phase::Wave && r.special == BLACKOUT);
+    let lamps_on = match (dark, *was) {
+        (true, None) => {
+            *was = Some(sky.kind);
+            sky.kind = SkyKind::Night;
+            false
+        }
+        (false, Some(kind)) => {
+            sky.kind = kind;
+            *was = None;
+            true
+        }
+        _ => return,
+    };
+    for mut lamp in &mut lamps {
+        lamp.set_if_neq(if lamps_on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
 }
 
 #[derive(Resource)]

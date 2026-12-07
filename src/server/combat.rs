@@ -86,6 +86,14 @@ pub fn head_line(pose: &Pose, own: Option<&OwnHitbox>) -> f32 {
     }
 }
 
+/// Takes some of the damage of body hits (not to the head, and not from
+/// explosions): `body` is the share that gets through. Survival's Thick
+/// Skull zombies have it.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Armor {
+    pub body: f32,
+}
+
 /// What one hit did to its target.
 pub struct Hurt {
     pub killed: bool,
@@ -124,6 +132,7 @@ pub struct Hits<'w, 's> {
     disarmed: Query<'w, 's, (), With<Disarmed>>,
     scores: Query<'w, 's, &'static mut Score>,
     names: Query<'w, 's, &'static PlayerName>,
+    armor: Query<'w, 's, &'static Armor>,
     pub owners: Query<'w, 's, &'static Player>,
     commands: Commands<'w, 's>,
     confirm: MessageWriter<'w, ToClients<HitConfirm>>,
@@ -151,6 +160,10 @@ impl Hits<'_, '_> {
         weapon: WeaponKind,
     ) -> Option<Hurt> {
         let attacker_is_player = self.targets.get(attacker).is_ok_and(|t| t.2);
+        let amount = match self.armor.get(target) {
+            Ok(armor) if !head && weapon != WeaponKind::Grenade => amount * armor.body,
+            _ => amount,
+        };
         let friendly_fire = self.rules.friendly_fire;
         let respawns = self.rules.respawn;
         let Ok((mut health, pose, is_player, downed, out, mob, untouchable, _)) =

@@ -25,3 +25,12 @@ Twin Belt|delapouite/heavy-bullets
 Supplies|sbed/ammo-box
 Patch Up|delapouite/first-aid-kit
 Antibodies|delapouite/antibody
+# Zombie perks (survival/perks.rs), drawn on the red card that announces one.
+Keen Ears|delapouite/human-ear
+Frenzy|delapouite/enrage
+Regrowth|sbed/regeneration
+Armored|delapouite/shoulder-armor
+Virulent|lorc/biohazard
+Volatile|lorc/poison-gas
+Thick Skull|lorc/skull-shield
+Rise Again|skoll/raise-zombie

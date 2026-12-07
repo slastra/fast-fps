@@ -1,6 +1,7 @@
 //! Ammo boxes and medkits: a killed zombie sometimes leaves one (more often
-//! for a player with Scavenger), and walking over it takes it. A medkit
-//! also cures bites (`infection.rs`).
+//! for a player with Scavenger, ammo less often as the waves go on; an
+//! elite always leaves ammo), and walking over it takes it. A medkit also
+//! cures bites (`infection.rs`).
 
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -9,13 +10,15 @@ use rand::Rng;
 use super::{Vigor, resupply, zombies::Zombie};
 use crate::{
     config::{
-        SURVIVAL_AMMO_DROP, SURVIVAL_MED_DROP, SURVIVAL_MEDKIT, SURVIVAL_PICKUP_RANGE,
-        SURVIVAL_PICKUP_SECS, SURVIVAL_SCAVENGER_AMMO_DROP, SURVIVAL_SCAVENGER_MED_DROP,
+        SURVIVAL_AMMO_DROP, SURVIVAL_AMMO_FADE, SURVIVAL_AMMO_FLOOR, SURVIVAL_MED_DROP,
+        SURVIVAL_MEDKIT, SURVIVAL_PICKUP_RANGE, SURVIVAL_PICKUP_SECS, SURVIVAL_SCAVENGER_AMMO_DROP,
+        SURVIVAL_SCAVENGER_MED_DROP,
     },
     net::{Health, Kit, Out, Player, Pose, WeaponMods},
     server::rules::Died,
     survival::{
         cards::{Build, Perk},
+        perks::elite,
         protocol::{Bitten, Fallen, Pickup, PickupKind},
     },
 };
@@ -24,14 +27,22 @@ use crate::{
 #[derive(Component)]
 pub struct Lifetime(f32);
 
-/// What drops when a zombie is killed by someone with `build`.
-pub fn roll(build: Option<&Build>, rng: &mut impl Rng) -> Option<PickupKind> {
+/// How much of the usual ammo drops in wave `wave`: a little less each
+/// wave, down to a floor.
+pub fn ammo_share(wave: u16) -> f32 {
+    (1.0 - SURVIVAL_AMMO_FADE * f32::from(wave)).max(SURVIVAL_AMMO_FLOOR)
+}
+
+/// What drops when a zombie from wave `wave` is killed by someone with
+/// `build`.
+pub fn roll(build: Option<&Build>, wave: u16, rng: &mut impl Rng) -> Option<PickupKind> {
     let scavenger = build.is_some_and(|b| b.has(Perk::Scavenger));
     let (ammo, med) = if scavenger {
         (SURVIVAL_SCAVENGER_AMMO_DROP, SURVIVAL_SCAVENGER_MED_DROP)
     } else {
         (SURVIVAL_AMMO_DROP, SURVIVAL_MED_DROP)
     };
+    let ammo = ammo * ammo_share(wave);
     let r = rng.random::<f32>();
     if r < med {
         Some(PickupKind::Medkit)
@@ -45,16 +56,17 @@ pub fn roll(build: Option<&Build>, rng: &mut impl Rng) -> Option<PickupKind> {
 /// A killed zombie may leave something where it fell.
 pub fn drop(
     mut deaths: MessageReader<Died>,
-    zombies: Query<&Pose, With<Zombie>>,
+    zombies: Query<(&Pose, &Zombie)>,
     killers: Query<&Build>,
     mut commands: Commands,
 ) {
     let mut rng = rand::rng();
     for died in deaths.read() {
-        let Ok(pose) = zombies.get(died.victim) else {
+        let Ok((pose, zombie)) = zombies.get(died.victim) else {
             continue;
         };
-        let Some(kind) = roll(killers.get(died.killer).ok(), &mut rng) else {
+        let rolled = roll(killers.get(died.killer).ok(), zombie.wave, &mut rng);
+        let Some(kind) = rolled.or(elite(zombie.perks).then_some(PickupKind::Ammo)) else {
             continue;
         };
         let pos = Vec3::new(pose.pos.x, pose.pos.y - 0.75, pose.pos.z);
@@ -133,7 +145,7 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(11);
         let n = 20_000;
         (0..n)
-            .filter(|_| roll(build, &mut rng) == Some(kind))
+            .filter(|_| roll(build, 0, &mut rng) == Some(kind))
             .count() as f32
             / n as f32
     }
@@ -153,5 +165,12 @@ mod tests {
         );
         let med = rate(Some(&scav), PickupKind::Medkit);
         assert!((med - SURVIVAL_SCAVENGER_MED_DROP).abs() < 0.02, "{med}");
+    }
+
+    #[test]
+    fn ammo_thins_out_as_the_waves_go_on() {
+        assert_eq!(ammo_share(0), 1.0);
+        assert!((ammo_share(10) - 0.9).abs() < 1e-5);
+        assert_eq!(ammo_share(60), SURVIVAL_AMMO_FLOOR);
     }
 }

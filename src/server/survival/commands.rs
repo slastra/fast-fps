@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use super::{
     RunClock, draft,
     loadout::Vigor,
-    zombies::{FixedWave, Mind, Spawner, Zombie, spawn_zombie},
+    zombies::{Born, FixedWave, Mind, Spawner, Zombie, spawn_zombie},
 };
 use crate::server::noise::{Noise, NoiseKind};
 use crate::{
@@ -15,6 +15,7 @@ use crate::{
     net::{Health, Kit, Player, Pose, WeaponMods},
     survival::{
         cards::{Build, CARDS, Effect, find},
+        perks,
         protocol::{
             BLOATER, BRUTE, CRAWLER, LEAPER, Offer, Phase, RUNNER, Survival, Upgrades, WALKER,
         },
@@ -29,8 +30,13 @@ pub(super) fn plugin(app: &mut App) {
     )
     .console_command(
         "zombie",
-        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>] [calm]",
-        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random), calm makes it head for the keep and go by what it sees and hears instead. It walks straight, at its kind's pace, unlike the weaving horde",
+        "<walker|runner|brute|crawler|bloater|leaper> [x z [y]] [body <n>] [perk <name>]... [calm]",
+        "survival: a zombie now, going for the nearest player (host); y drops it from a height, body picks which of its kind's bodies (0-7, else one at random), perk gives it a perk (keen_ears, frenzy, regrowth, armored, virulent, volatile, thick_skull, rise_again; repeat for more), calm makes it head for the keep and go by what it sees and hears instead. It walks straight, at its kind's pace, unlike the weaving horde",
+    )
+    .console_command(
+        "wave",
+        "<n>",
+        "survival: clear the field and go straight to wave n, its perks and all (host)",
     )
     .console_command(
         "wave_size",
@@ -105,7 +111,7 @@ pub fn give_card(
 /// `zombie` and `next_wave`, for trying things out and for test scripts.
 pub fn test_commands(
     mut cmds: MessageReader<ConsoleCommand>,
-    mut runs: Query<(&Survival, &mut RunClock)>,
+    mut runs: Query<(&mut Survival, &mut RunClock)>,
     hosts: Query<(&Player, &Pose)>,
     zombies: Query<Entity, With<Zombie>>,
     mut offers: Query<(&Player, &mut Offer)>,
@@ -114,6 +120,7 @@ pub fn test_commands(
     mut noise: MessageWriter<Noise>,
     mut show_nav: ResMut<super::nav::ShowNav>,
     mut fixed: ResMut<FixedWave>,
+    mut risers: ResMut<super::perks::Risers>,
     mut commands: Commands,
 ) {
     for cmd in cmds.read() {
@@ -165,8 +172,32 @@ pub fn test_commands(
                     }
                 }
             }
+            "wave" => {
+                let Some(n) = cmd
+                    .arg(0)
+                    .and_then(|n| n.parse::<u16>().ok())
+                    .filter(|n| *n > 0)
+                else {
+                    print.write(Print::error("wave needs a number from 1"));
+                    continue;
+                };
+                let Ok((mut run, mut clock)) = runs.single_mut() else {
+                    print.write(Print::error("wave works in survival"));
+                    continue;
+                };
+                spawner.queue.clear();
+                risers.0.clear();
+                for entity in &zombies {
+                    commands.entity(entity).despawn();
+                }
+                // A breather that's over: the next frame begins wave n.
+                run.wave = n - 1;
+                run.phase = Phase::Breather;
+                clock.0 = 0.0;
+            }
             "end_wave" => {
                 spawner.queue.clear();
+                risers.0.clear();
                 for entity in &zombies {
                     commands.entity(entity).despawn();
                 }
@@ -230,7 +261,32 @@ pub fn test_commands(
                 } else {
                     Mind::Frenzy
                 };
-                spawn_zombie(&mut commands, id, wave, 0, mind, at, yaw, body, true);
+                let mut set = 0u8;
+                let mut bad = None;
+                for (i, a) in cmd.args.iter().enumerate() {
+                    if a != "perk" {
+                        continue;
+                    }
+                    match cmd.args.get(i + 1).and_then(|n| perks::find(n)) {
+                        Some(p) => set |= perks::bit(p),
+                        None => bad = Some(cmd.args.get(i + 1).cloned().unwrap_or_default()),
+                    }
+                }
+                if let Some(bad) = bad {
+                    print.write(Print::error(format!("no zombie perk called '{bad}'")));
+                    continue;
+                }
+                spawn_zombie(
+                    &mut commands,
+                    Born {
+                        mind,
+                        yaw,
+                        variant: body,
+                        steady: true,
+                        perks: set,
+                        ..Born::new(id, wave, 0, at)
+                    },
+                );
             }
             _ => {}
         }

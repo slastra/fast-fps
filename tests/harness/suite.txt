@@ -43,3 +43,4 @@ tests/harness/survival_infection.cfg
 -t 150 tests/harness/survival_ground.cfg
 # Zombies lose legs and arms to gunfire, and crawl on without a leg.
 tests/harness/survival_limbs.cfg
+-t 200 tests/harness/survival_perks.cfg

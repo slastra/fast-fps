@@ -14,12 +14,12 @@
 
 use bevy::{prelude::*, text::LetterSpacing};
 
-use super::{Me, protocol::Phase};
+use super::{
+    Me,
+    protocol::{BLACKOUT, BRUTES, Phase, RUSH, special_name},
+};
 use crate::{
-    config::{
-        SURVIVAL_BLEED_SECS, SURVIVAL_BREATHER_SECS, SURVIVAL_FIRST_BREATHER_SECS,
-        SURVIVAL_OVER_SECS,
-    },
+    config::{SURVIVAL_BLEED_SECS, SURVIVAL_FIRST_BREATHER_SECS, SURVIVAL_OVER_SECS},
     hud::{ACCENT, DANGER, GOLD, GOOD, HudFont, SOLID, TEXT, TRACK, label, text},
 };
 
@@ -567,7 +567,7 @@ fn view(me: &Me, now: f32, seen: &mut Seen) -> View {
                 (
                     format!("WAVE {} CLEARED", run.wave),
                     "BREATHER",
-                    SURVIVAL_BREATHER_SECS,
+                    super::breather_secs(run.wave),
                 )
             };
             v.text(Txt::TrackLabel, top, dim);
@@ -596,21 +596,24 @@ fn view(me: &Me, now: f32, seen: &mut Seen) -> View {
         let a = (t / 0.15).min(1.0) * ((CALL_SECS - t) / 0.5).min(1.0);
         v.show(Shown::Banner);
         let open = run.cracks.count_ones() as u16;
-        v.text(
-            Txt::BannerKick,
-            plural(open, "BREACH OPEN", "BREACHES OPEN"),
-            DANGER.with_alpha(a),
-        );
+        let kick = match special_name(run.special) {
+            Some(name) => format!("SPECIAL WAVE · {}", name.to_uppercase()),
+            None => plural(open, "BREACH OPEN", "BREACHES OPEN"),
+        };
+        v.text(Txt::BannerKick, kick, DANGER.with_alpha(a));
         v.text(
             Txt::BannerBig,
             format!("WAVE {}", run.wave),
             TEXT.with_alpha(a),
         );
-        v.text(
-            Txt::BannerSub,
-            plural(seen.total, "zombie", "zombies"),
-            TEXT.with_alpha(0.85 * a),
-        );
+        let zombies = plural(seen.total, "zombie", "zombies");
+        let sub = match run.special {
+            RUSH => format!("{zombies}, every one a runner"),
+            BRUTES => format!("{zombies}, brutes among them"),
+            BLACKOUT => format!("{zombies} in the dark"),
+            _ => zombies,
+        };
+        v.text(Txt::BannerSub, sub, TEXT.with_alpha(0.85 * a));
     }
 
     // Teammates.

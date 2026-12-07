@@ -1,8 +1,9 @@
 //! Survival's part of the game's log (`server/log.rs`), read off the run as
 //! it goes rather than written by each system: a run beginning and ending,
-//! each wave (what it sent, how long it took, who killed what, limbs shot
-//! off), players going down, being revived and bleeding out, and the cards
-//! they take.
+//! each wave (what it sent, a special wave, a zombie perk joining, how long
+//! it took, who killed what, limbs shot off), players going down (and to
+//! what), being revived, bleeding out and running out of ammo, and the
+//! cards they take.
 
 use std::collections::HashMap;
 
@@ -10,7 +11,7 @@ use bevy::prelude::*;
 
 use super::zombies::{Spawner, Zombie, kind};
 use crate::{
-    net::{Mob, Out, Player, PlayerName},
+    net::{Kit, Mob, Out, Player, PlayerName},
     server::{
         combat::HitLanded,
         log::{GameLog, who},
@@ -19,9 +20,20 @@ use crate::{
     },
     survival::{
         cards::CARDS,
-        protocol::{Bitten, Fallen, Phase, Survival, Upgrades},
+        perks::PERKS,
+        protocol::{Bitten, Fallen, Phase, Survival, Upgrades, special_name},
     },
+    weapon::{Class, WeaponKind},
 };
+
+/// Every gun the player owns is empty (knives and grenades don't count).
+fn dry(kit: &Kit) -> bool {
+    let guns: Vec<WeaponKind> = WeaponKind::ALL
+        .into_iter()
+        .filter(|w| kit.owns(*w) && w.def().class == Class::Gun)
+        .collect();
+    !guns.is_empty() && guns.iter().all(|w| kit.ammo[w.index()] == 0)
+}
 
 /// Where a player stands, as far as the log cares.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,6 +60,10 @@ pub struct Tally {
     states: HashMap<Entity, State>,
     cards: HashMap<Entity, usize>,
     lost: HashMap<Entity, u8>,
+    /// Players out of ammo, already logged.
+    dry: HashMap<Entity, bool>,
+    /// The perks in the run's pool at the last wave.
+    perks: u8,
 }
 
 /// `n` things, `1 crack` or `2 cracks`.
@@ -76,6 +92,7 @@ pub fn watch(
             Has<Out>,
             Option<&Upgrades>,
             Option<&Bitten>,
+            Option<&Kit>,
         ),
         With<Player>,
     >,
@@ -116,7 +133,16 @@ pub fn watch(
     }
 
     // Players going down, getting up, bleeding out; cards taken.
-    for (entity, pname, joined, fallen, out, upgrades, bitten) in &players {
+    for (entity, pname, joined, fallen, out, upgrades, bitten, kit) in &players {
+        let empty = kit.is_some_and(dry);
+        let was = t.dry.insert(entity, empty).unwrap_or(false);
+        if empty && !was && run.phase == Phase::Wave {
+            log.write(GameLog(format!(
+                "{} out of ammo in wave {}",
+                who(pname, joined),
+                run.wave
+            )));
+        }
         let state = if out {
             State::Out
         } else if fallen {
@@ -174,6 +200,7 @@ pub fn watch(
     match (before, run.phase) {
         (None, _) | (Some((Phase::Over, _)), _) => {
             t.run_began = now;
+            t.perks = 0;
             let names: Vec<String> = here.iter().map(|p| who(p.1, p.2)).collect();
             log.write(GameLog(if names.is_empty() {
                 "run begins, nobody here yet".to_string()
@@ -205,14 +232,27 @@ pub fn watch(
                 .iter()
                 .map(|(n, c)| format!("{} {c}", n.to_lowercase()))
                 .collect();
+            let special = special_name(run.special)
+                .map(|s| format!(", special: {}", s.to_lowercase()))
+                .unwrap_or_default();
             log.write(GameLog(format!(
-                "wave {}: {} ({}), {}, {} up",
+                "wave {}: {} ({}), {}, {} up{special}",
                 run.wave,
                 count(run.left, "zombie"),
                 kinds.join(", "),
                 count(run.cracks.count_ones(), "crack"),
                 count(here.iter().filter(|p| !p.3).count() as u64, "player"),
             )));
+            let joined = run.perks & !t.perks;
+            for (i, perk) in PERKS.iter().enumerate() {
+                if joined & (1 << i) != 0 {
+                    log.write(GameLog(format!(
+                        "zombie perk joins the run: {}",
+                        perk.name.to_lowercase()
+                    )));
+                }
+            }
+            t.perks = run.perks;
         }
         Phase::Breather | Phase::Over if before.is_some_and(|b| b.0 == Phase::Wave) => {
             let mut kills: Vec<_> = t.kills.iter().collect();

@@ -1,7 +1,7 @@
 //! Server-only: zombies hearing noises (`server/noise.rs`). A zombie within
 //! a noise's reach goes to look where it was made (`Mind::Investigate`),
 //! unless it's after someone already. Through a wall a noise carries half
-//! as far. Shots from one gun count once a quarter second, however fast it
+//! as far. A zombie with Keen Ears hears from half as far again. Shots from one gun count once a quarter second, however fast it
 //! fires.
 //!
 //! Also publishes what zombies are thinking to the probe, for test scripts.
@@ -14,10 +14,12 @@ use super::{
     zombies::{Mind, Zombie},
 };
 use crate::{
+    config::PERK_KEEN_EARS,
     debug::probe::Probe,
     net::{Dead, Pose},
     physics::Layer,
     server::noise::{Noise, NoiseKind},
+    survival::perks::KEEN_EARS,
 };
 
 /// Seconds between one gun's shots being heard.
@@ -56,9 +58,12 @@ pub fn hear(
                 continue;
             }
             let d = pose.pos.distance(noise.at);
-            if d > noise.radius
-                || (d > noise.radius * 0.5 && muffled(&spatial, &walls, noise.at, pose.pos))
-            {
+            let reach = if zombie.has(KEEN_EARS) {
+                noise.radius * PERK_KEEN_EARS
+            } else {
+                noise.radius
+            };
+            if d > reach || (d > reach * 0.5 && muffled(&spatial, &walls, noise.at, pose.pos)) {
                 continue;
             }
             zombie.hear(spot);

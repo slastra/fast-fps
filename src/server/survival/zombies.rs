@@ -24,21 +24,24 @@ use super::{
 };
 use crate::{
     config::{
-        GRAVITY, NOISE_ALERT, SURVIVAL_ARMLESS_DAMAGE, SURVIVAL_DRIFT_SPEED, SURVIVAL_HORDE_HEALTH,
-        SURVIVAL_LANE, SURVIVAL_LOOK_SECS, SURVIVAL_LOSE_SECS, SURVIVAL_MAX_ALIVE,
-        SURVIVAL_ONE_ARM_DAMAGE, SURVIVAL_PACE_SPREAD, SURVIVAL_QUIET_SECS, SURVIVAL_SPAWN_SECS,
-        SURVIVAL_ZOMBIE_STEP,
+        GRAVITY, NOISE_ALERT, PERK_THICK_SKULL, SURVIVAL_ARMLESS_DAMAGE, SURVIVAL_DRIFT_SPEED,
+        SURVIVAL_HEALTH_GROWTH, SURVIVAL_HORDE_HEALTH, SURVIVAL_LANE, SURVIVAL_LOOK_SECS,
+        SURVIVAL_LOSE_SECS, SURVIVAL_MAX_ALIVE, SURVIVAL_ONE_ARM_DAMAGE, SURVIVAL_PACE_SPREAD,
+        SURVIVAL_QUIET_SECS, SURVIVAL_SPAWN_SECS, SURVIVAL_ZOMBIE_STEP,
     },
     net::{Dead, Health, Mob, Out, Player, PlayerName, Pose, to_all},
     physics::Layer,
     server::{
-        combat::Hits,
+        combat::{Armor, Hits},
         noise::{Noise, NoiseKind},
         players::{OwnHitbox, PlayerClient, hitbox, hitbox_shape},
     },
     survival::{
         cracks::{CRACKS, DOORS, entry},
-        protocol::{BLOATER, BRUTE, CRAWLER, Fallen, Flash, LEAPER, RUNNER, WALKER},
+        perks::{self, ARMORED, FRENZY, THICK_SKULL, VIRULENT},
+        protocol::{
+            BLOATER, BRUTE, BRUTES, CRAWLER, Fallen, Flash, LEAPER, Perks, RUNNER, RUSH, WALKER,
+        },
     },
     weapon::WeaponKind,
 };
@@ -176,13 +179,25 @@ pub fn pick_kind(n: u16, rng: &mut impl Rng) -> u8 {
     WALKER
 }
 
+/// Which kind a special wave sends next, if it sends its own mix: a rush
+/// is all runners, brutes are a third brutes and the rest walkers.
+fn special_kind(special: u8, rng: &mut impl Rng) -> Option<u8> {
+    match special {
+        RUSH => Some(RUNNER),
+        BRUTES if rng.random::<f32>() < 0.33 => Some(BRUTE),
+        BRUTES => Some(WALKER),
+        _ => None,
+    }
+}
+
 /// Wave `n`'s zombies, last to come first: `size` of them, each kind
 /// spread evenly through the wave, so two of a kind come one after the
-/// other only where there are too many of it to keep apart.
-pub fn fill_wave(n: u16, size: usize, rng: &mut impl Rng) -> Vec<u8> {
+/// other only where there are too many of it to keep apart. A `special`
+/// wave (`protocol::RUSH` ...) has its own mix.
+pub fn fill_wave(n: u16, size: usize, special: u8, rng: &mut impl Rng) -> Vec<u8> {
     let mut counts: Vec<(u8, usize)> = Vec::new();
     for _ in 0..size {
-        let id = pick_kind(n, rng);
+        let id = special_kind(special, rng).unwrap_or_else(|| pick_kind(n, rng));
         match counts.iter_mut().find(|c| c.0 == id) {
             Some(c) => c.1 += 1,
             None => counts.push((id, 1)),
@@ -271,12 +286,13 @@ fn fewest_pairs(queue: &[u8]) -> usize {
     (2 * most_of_a_kind(queue)).saturating_sub(queue.len() + 1)
 }
 
-/// Health grows 8% a wave, speed 2% a wave (up to a third more). Every
-/// kind has [`SURVIVAL_HORDE_HEALTH`] of its table health.
+/// Health grows [`SURVIVAL_HEALTH_GROWTH`] a wave, speed 2% a wave (up to
+/// a third more). Every kind has [`SURVIVAL_HORDE_HEALTH`] of its table
+/// health.
 pub fn scaled(k: &Kind, wave: u16) -> (f32, f32) {
     let w = wave.saturating_sub(1) as f32;
     (
-        k.health * SURVIVAL_HORDE_HEALTH * 1.08f32.powf(w),
+        k.health * SURVIVAL_HORDE_HEALTH * (1.0 + SURVIVAL_HEALTH_GROWTH).powf(w),
         k.speed * (1.0 + 0.02 * w).min(1.33),
     )
 }
@@ -363,6 +379,14 @@ pub struct Zombie {
     /// Its body's height against a 1.8 m person's (`Physique::scale`): its
     /// limbs are found that much higher or lower (`limbs::limb_at`).
     pub scale: f32,
+    /// The wave it came with, and its body (`survival::looks::variant`).
+    pub wave: u16,
+    pub variant: u8,
+    /// Its perks (`survival::perks`), as on its replicated `Perks`.
+    pub perks: u8,
+    /// Its health when whole, and seconds since it was last hit.
+    pub max_health: f32,
+    pub unhit: f32,
 }
 
 impl Zombie {
@@ -428,6 +452,20 @@ impl Zombie {
             spot,
             look: SURVIVAL_LOOK_SECS,
         };
+    }
+
+    pub fn has(&self, perk: u8) -> bool {
+        perks::has(self.perks, perk)
+    }
+
+    /// Seconds between its swings: Frenzy swings faster below half health.
+    pub fn cooldown(&self, health: f32) -> f32 {
+        let k = kind(self.kind).cooldown;
+        if self.has(FRENZY) && health < self.max_health * 0.5 {
+            k / crate::config::PERK_FRENZY
+        } else {
+            k
+        }
     }
 
     /// What its blows do, as many arms as it has left.
@@ -506,6 +544,12 @@ const STEADY_SPAWN_SECS: f32 = 1.1;
 pub struct Spawner {
     pub queue: Vec<u8>,
     pub wave: u16,
+    /// What's special about the wave (`protocol::RUSH` ...), the perks it
+    /// may give out (`Survival::perks`), and the one that has just joined
+    /// them, which about half the wave gets.
+    pub special: u8,
+    pub pool: u8,
+    pub fresh: Option<u8>,
     pub timer: f32,
     /// Open cracks, and how often each is chosen (the Barricade perk lowers
     /// the one nearest whoever has it).
@@ -555,37 +599,70 @@ pub fn spawn(
     }));
     let inward = CRACKS[crack].inward;
     let yaw = (-inward.x).atan2(-inward.y);
-    let body = rand::rng().random();
+    let perks = super::perks::roll(spawner.pool, spawner.wave, spawner.fresh, &mut rng);
     spawn_zombie(
         &mut commands,
-        id,
-        spawner.wave,
-        crack,
-        Mind::Advance,
-        pos,
-        yaw,
-        body,
-        fixed.steady,
+        Born {
+            mind: Mind::Advance,
+            yaw,
+            variant: rng.random(),
+            steady: fixed.steady,
+            perks,
+            // A rush is runners at half their health.
+            health: if spawner.special == RUSH { 0.5 } else { 1.0 },
+            ..Born::new(id, spawner.wave, crack, pos)
+        },
     );
 }
 
-/// A zombie of kind `id`, as tough as wave `wave` makes it, at `pos`, come
-/// through crack `crack` and thinking `mind`, with body `variant` of its
-/// kind's (`survival::looks::variant`). A `steady` one walks at its kind's
-/// pace, straight down its way (for test scripts that aim along it).
-#[allow(clippy::too_many_arguments)]
-pub fn spawn_zombie(
-    commands: &mut Commands,
-    id: u8,
-    wave: u16,
-    crack: usize,
-    mind: Mind,
-    pos: Vec3,
-    yaw: f32,
-    variant: u8,
-    steady: bool,
-) {
-    let mut zombie = commands.spawn(zombie(id, wave, crack, mind, pos, yaw, variant, steady));
+/// Everything about a zombie as it comes into the world.
+#[derive(Clone, Copy, Debug)]
+pub struct Born {
+    /// Its kind, and the wave whose toughness it has.
+    pub id: u8,
+    pub wave: u16,
+    /// The crack it came through (its way to the keep), where it is, which
+    /// way it faces, and what it's thinking.
+    pub crack: usize,
+    pub pos: Vec3,
+    pub yaw: f32,
+    pub mind: Mind,
+    /// Its body, of its kind's (`survival::looks::variant`).
+    pub variant: u8,
+    /// It walks at its kind's pace, straight down its way (for test scripts
+    /// that aim along it).
+    pub steady: bool,
+    pub perks: u8,
+    /// Its health against what the wave gives it.
+    pub health: f32,
+}
+
+impl Born {
+    pub fn new(id: u8, wave: u16, crack: usize, pos: Vec3) -> Self {
+        Self {
+            id,
+            wave,
+            crack,
+            pos,
+            yaw: 0.0,
+            mind: Mind::Advance,
+            variant: 0,
+            steady: false,
+            perks: 0,
+            health: 1.0,
+        }
+    }
+}
+
+/// A zombie, as tough as its wave makes it.
+pub fn spawn_zombie(commands: &mut Commands, born: Born) {
+    let Born { id, variant, .. } = born;
+    let mut zombie = commands.spawn(zombie(born));
+    if perks::has(born.perks, THICK_SKULL) {
+        zombie.insert(Armor {
+            body: PERK_THICK_SKULL,
+        });
+    }
     match id {
         // People of every height: hit as tall as they are, the head where
         // this one's is.
@@ -623,19 +700,22 @@ pub fn spawn_zombie(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn zombie(
-    id: u8,
-    wave: u16,
-    crack: usize,
-    mind: Mind,
-    pos: Vec3,
-    yaw: f32,
-    variant: u8,
-    steady: bool,
-) -> impl Bundle {
+fn zombie(born: Born) -> impl Bundle {
+    let Born {
+        id,
+        wave,
+        crack,
+        pos,
+        yaw,
+        mind,
+        variant,
+        steady,
+        perks,
+        health,
+    } = born;
     let k = kind(id);
-    let (health, speed) = scaled(k, wave);
+    let (whole, speed) = scaled(k, wave);
+    let health = whole * health;
     let mut rng = rand::rng();
     let (pace, lane, sway) = if steady {
         (1.0, 0.0, (0.0, 0.0))
@@ -693,8 +773,14 @@ fn zombie(
             limbs: super::limbs::limb_health(id, health),
             lost: 0,
             scale: person(id, variant).map_or(1.0, |p| p.scale()),
+            wave,
+            variant,
+            perks,
+            max_health: health,
+            unhit: 0.0,
         },
         Status::default(),
+        Perks(perks),
     )
 }
 
@@ -866,10 +952,17 @@ pub fn steer(
         let close = target.is_some_and(|(_, p)| {
             flat(p).distance(flat(at)) < reach * 0.9 && (p.y - at.y).abs() < 1.4
         });
-        let mut speed = zombie.speed * status.speed_scale();
+        // Armored: chill doesn't slow it (frozen still stops it).
+        let slowed = if zombie.has(ARMORED) && !status.frozen() {
+            1.0
+        } else {
+            status.speed_scale()
+        };
+        let mut speed = zombie.speed * slowed;
         if zombie.mind == Mind::Drift {
             speed *= SURVIVAL_DRIFT_SPEED;
         }
+        zombie.unhit += dt;
         if zombie.stagger > 0.0 {
             zombie.stagger -= dt;
             speed *= 0.25;
@@ -1080,6 +1173,11 @@ pub(super) fn settle(y: f32, floor: Option<f32>, fall: f32, dt: f32) -> (f32, f3
     }
 }
 
+/// How many bites one of its blows gives: two for Virulent.
+fn bites_per(zombie: &Zombie) -> usize {
+    if zombie.has(VIRULENT) { 2 } else { 1 }
+}
+
 /// Swing at a player in reach; the blow lands partway through the swing.
 #[allow(clippy::type_complexity)]
 pub fn attack(
@@ -1142,7 +1240,9 @@ pub fn attack(
                     )
                 {
                     hits.wounded(target, &hurt, pos - slam, pos, WeaponKind::Knife);
-                    bites.write(super::infection::Bite(target));
+                    for _ in 0..bites_per(&zombie) {
+                        bites.write(super::infection::Bite(target));
+                    }
                 }
             }
         }
@@ -1169,13 +1269,16 @@ pub fn attack(
                         hits.hurt(entity, target, zombie.damage(), false, WeaponKind::Knife)
                 {
                     hits.wounded(target, &hurt, pos - at, pos, WeaponKind::Knife);
-                    bites.write(super::infection::Bite(target));
+                    for _ in 0..bites_per(&zombie) {
+                        bites.write(super::infection::Bite(target));
+                    }
                 }
                 zombie.swing = (t < SWING_SECS).then_some(t);
             }
             None if zombie.cooldown <= 0.0 && in_reach(k.reach).is_some() => {
                 zombie.swing = Some(0.0);
-                zombie.cooldown = k.cooldown;
+                let health = hits.targets.get(entity).map_or(0.0, |t| t.0.0);
+                zombie.cooldown = zombie.cooldown(health);
             }
             None => {}
         }
@@ -1234,6 +1337,11 @@ mod tests {
             limbs: None,
             lost: 0,
             scale: 1.0,
+            wave: 1,
+            variant: 0,
+            perks: 0,
+            max_health: 100.0,
+            unhit: 0.0,
         }
     }
 
@@ -1319,7 +1427,7 @@ mod tests {
         for n in [3, 6, 12, 30] {
             for _ in 0..200 {
                 let size = 9 + 6 * (n as usize - 1);
-                let queue = fill_wave(n, size, &mut rng);
+                let queue = fill_wave(n, size, crate::survival::protocol::NORMAL, &mut rng);
                 assert_eq!(queue.len(), size);
                 // No more pairs than there are too many of one kind for,
                 // and three in a row only where pairs can't go round.
@@ -1332,6 +1440,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn special_waves_have_their_own_mix() {
+        let mut rng = StdRng::seed_from_u64(6);
+        let rush = fill_wave(8, 40, RUSH, &mut rng);
+        assert_eq!(rush.len(), 40);
+        assert!(rush.iter().all(|&k| k == RUNNER));
+        let brutes = fill_wave(13, 90, BRUTES, &mut rng);
+        assert!(brutes.iter().all(|&k| k == BRUTE || k == WALKER));
+        let share = brutes.iter().filter(|&&k| k == BRUTE).count() as f32 / 90.0;
+        assert!((0.2..0.45).contains(&share), "{share}");
+    }
+
+    #[test]
+    fn frenzy_swings_faster_when_hurt() {
+        let mut z = calm();
+        let k = kind(WALKER).cooldown;
+        assert_eq!(z.cooldown(40.0), k);
+        z.perks = perks::bit(FRENZY);
+        assert_eq!(z.cooldown(60.0), k);
+        assert!(z.cooldown(40.0) < k * 0.7);
     }
 
     #[test]
@@ -1352,7 +1482,8 @@ mod tests {
         let (h10, s10) = scaled(kind(WALKER), 10);
         let (_, s50) = scaled(kind(WALKER), 50);
         assert_eq!(h1, 80.0 * SURVIVAL_HORDE_HEALTH);
-        assert!((h10 / h1 - 2.0).abs() < 0.03, "{h10}");
+        // 4% a wave: about 42% more by wave 10.
+        assert!((h10 / h1 - 1.42).abs() < 0.01, "{h10}");
         assert!(s10 > s1);
         assert!((s50 / s1 - 1.33).abs() < 0.01);
     }
