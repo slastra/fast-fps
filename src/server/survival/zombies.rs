@@ -38,7 +38,7 @@ use crate::{
     },
     survival::{
         cracks::{CRACKS, DOORS, entry},
-        looks::BLOATER_BODY,
+        looks::{BLOATER_BODY, BRUTE_HEIGHT, BRUTE_NECK},
         perks::{self, ARMORED, FRENZY, THICK_SKULL, VIRULENT},
         protocol::{
             BLOATER, BRUTE, BRUTES, CRAWLER, Fallen, Flash, LEAPER, Perks, RUNNER, RUSH, WALKER,
@@ -502,8 +502,7 @@ fn pick_crack(weights: &[(usize, f32)], avoid: &[Option<usize>], rng: &mut impl 
 /// The body of one of a kind's people (`survival::looks::variant`), for
 /// kinds that are people standing up.
 fn person(id: u8, variant: u8) -> Option<crate::avatar::physique::Physique> {
-    matches!(id, WALKER | RUNNER | BRUTE)
-        .then(|| crate::survival::looks::variant(id, variant).physique)
+    matches!(id, WALKER | RUNNER).then(|| crate::survival::looks::variant(id, variant).physique)
 }
 
 /// Standing, as tall as its body: a player's 1.8 m capsule stretched or
@@ -514,6 +513,24 @@ fn standing_hitbox(height: f32) -> Collider {
         Quat::IDENTITY,
         Collider::capsule(0.38, height - 0.76),
     )])
+}
+
+/// The brute, as its model stands: a 2 m body, its left hand hanging
+/// beside it and its club arm, down to its knees, on its right (+x).
+fn brute_hitbox() -> Collider {
+    let up = |feet: f32| feet - 0.9;
+    let capsule = |x: f32, bottom: f32, top: f32, radius: f32| {
+        (
+            Vec3::new(x, up((bottom + top) / 2.0), 0.0),
+            Quat::IDENTITY,
+            Collider::capsule(radius, top - bottom - 2.0 * radius),
+        )
+    };
+    Collider::compound(vec![
+        capsule(0.0, 0.0, BRUTE_HEIGHT, 0.34),
+        capsule(0.48, 0.38, 1.66, 0.19),
+        capsule(-0.44, 0.62, 1.62, 0.11),
+    ])
 }
 
 /// The bloater: as tall as its model (1.5 m) and as round as its belly,
@@ -678,7 +695,7 @@ pub fn spawn_zombie(commands: &mut Commands, born: Born) {
     match id {
         // People of every height: hit as tall as they are, the head where
         // this one's is.
-        WALKER | RUNNER | BRUTE => {
+        WALKER | RUNNER => {
             if let Some(body) = person(id, variant) {
                 zombie.insert((
                     standing_hitbox(body.height),
@@ -687,6 +704,15 @@ pub fn spawn_zombie(commands: &mut Commands, born: Born) {
                     },
                 ));
             }
+        }
+        // 2 m tall, its club arm hanging at its right (`looks::BRUTE_BODY`).
+        BRUTE => {
+            zombie.insert((
+                brute_hitbox(),
+                OwnHitbox {
+                    head_line: BRUTE_NECK - 0.9,
+                },
+            ));
         }
         // Always crouched, ready to spring (1.1 m): hit as a crouching
         // player is.
@@ -782,7 +808,10 @@ fn zombie(born: Born) -> impl Bundle {
             fall: 0.0,
             limbs: super::limbs::limb_health(id, health),
             lost: 0,
-            scale: person(id, variant).map_or(1.0, |p| p.scale()),
+            scale: match id {
+                BRUTE => BRUTE_HEIGHT / 1.8,
+                _ => person(id, variant).map_or(1.0, |p| p.scale()),
+            },
             wave,
             variant,
             perks,

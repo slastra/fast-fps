@@ -53,6 +53,40 @@ const BLOATER_FORM: Form = Form {
     eye: 0.0,
 };
 
+/// How tall the brute's model is, and where its neck is, above its feet.
+pub const BRUTE_HEIGHT: f32 = 2.0;
+pub const BRUTE_NECK: f32 = 1.76;
+
+/// The brute's skeleton: its model (`art/blender/brute.py`, generated from
+/// its concept sheet) has a long trunk on short legs, so this skeleton's
+/// joints, fitted to its hips, shoulders, neck and knees, take a 2.7 m
+/// scale. The model itself is [`BRUTE_HEIGHT`] tall, and so is its hitbox.
+pub const BRUTE_BODY: Physique = Physique {
+    height: 2.7,
+    legs: 0.658,
+    arms: 1.10,
+    shoulders: 0.80,
+    hips: 1.10,
+    ..Physique::MALE
+};
+
+/// The brute's model, read once.
+fn brute_parts() -> Vec<(Bone, Part)> {
+    static PARTS: OnceLock<Vec<(Bone, Part)>> = OnceLock::new();
+    PARTS
+        .get_or_init(|| model::read(include_bytes!("../../assets/models/brute.glb")))
+        .clone()
+}
+
+/// A prisoner in an orange jumpsuit, one arm grown into a club, its eyes in
+/// the model.
+const BRUTE_FORM: Form = Form {
+    parts: brute_parts,
+    eyes: [0.0; 3],
+    spread: 0.0,
+    eye: 0.0,
+};
+
 /// A zombie that's one of its kind's people, its eyes in `glow`.
 const fn person(glow: Color) -> Look {
     let grey = Color::srgb(0.4, 0.42, 0.36);
@@ -69,11 +103,10 @@ fn worn(r: f32, g: f32, b: f32) -> Color {
 }
 
 /// Body number `n` of `kind`: the same every time, on every machine. Half
-/// are women (a quarter of the brutes).
+/// are women.
 pub fn variant(kind: u8, n: u8) -> Variant {
     let mut rng = StdRng::seed_from_u64(u64::from(kind) << 8 | u64::from(n % VARIANTS));
-    let women = if kind == BRUTE { 4 } else { 2 };
-    let female = n % women == 1;
+    let female = n % 2 == 1;
     let base = if female {
         Physique::FEMALE
     } else {
@@ -132,25 +165,8 @@ pub fn variant(kind: u8, n: u8) -> Variant {
                 suit,
             )
         }
-        // Huge, top-heavy, a small head on broad shoulders.
-        BRUTE => (
-            Physique {
-                height: between(tall(1.92), tall(2.02)),
-                head: between(0.86, 0.94),
-                shoulders: between(1.25, 1.38),
-                chest: between(1.2, 1.35),
-                weight: between(0.3, 0.6),
-                limbs: between(1.3, 1.5),
-                arms: between(1.05, 1.12),
-                ..base
-            },
-            if n.is_multiple_of(2) {
-                worn(0.62, 0.6, 0.55)
-            } else {
-                worn(0.28, 0.3, 0.45)
-            },
-            worn(0.16, 0.16, 0.18),
-        ),
+        // One body, modeled (`BRUTE_BODY`).
+        BRUTE => (BRUTE_BODY, worn(0.66, 0.3, 0.17), worn(0.66, 0.3, 0.17)),
         // Wasted, long-armed, the legs gone (`crawler_look`).
         CRAWLER => (
             Physique {
@@ -264,7 +280,6 @@ fn variants(kind: u8) -> fn(u8) -> Variant {
     match kind {
         WALKER => |n| variant(WALKER, n),
         RUNNER => |n| variant(RUNNER, n),
-        BRUTE => |n| variant(BRUTE, n),
         CRAWLER => |n| variant(CRAWLER, n),
         _ => |n| variant(LEAPER, n),
     }
@@ -279,7 +294,14 @@ pub(super) fn plugin(app: &mut App) {
     let looks = [
         (WALKER, person(Color::srgb(1.0, 0.25, 0.15))),
         (RUNNER, person(Color::srgb(1.0, 0.85, 0.2))),
-        (BRUTE, person(Color::srgb(0.9, 0.2, 1.0))),
+        (
+            BRUTE,
+            Look {
+                form: Some(BRUTE_FORM),
+                physique: Some(BRUTE_BODY),
+                ..person(Color::srgb(0.9, 0.2, 1.0))
+            },
+        ),
         (CRAWLER, crawler),
         // Its boils glow with its eyes.
         (
@@ -299,7 +321,8 @@ pub(super) fn plugin(app: &mut App) {
                 look,
                 gun: false,
                 gait: gait(kind),
-                vary: (kind != BLOATER).then(|| variants(kind)),
+                // The bloater and the brute are one body each, modeled.
+                vary: (!matches!(kind, BLOATER | BRUTE)).then(|| variants(kind)),
             },
         );
     }

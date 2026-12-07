@@ -77,24 +77,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_bloater_has_a_piece_on_every_bone_and_glowing_boils() {
-        let parts = read(include_bytes!("../../assets/models/bloater.glb"));
-        for def in &SKELETON {
+    fn the_models_have_a_piece_on_every_bone_and_glowing_eyes() {
+        let models: [&[u8]; 2] = [
+            include_bytes!("../../assets/models/bloater.glb"),
+            include_bytes!("../../assets/models/brute.glb"),
+        ];
+        for glb in models {
+            let parts = read(glb);
+            for def in &SKELETON {
+                assert!(
+                    parts.iter().any(|(b, _)| *b == def.bone),
+                    "no piece on {:?}",
+                    def.bone
+                );
+            }
             assert!(
-                parts.iter().any(|(b, _)| *b == def.bone),
-                "no piece on {:?}",
-                def.bone
+                parts
+                    .iter()
+                    .any(|(b, p)| *b == Bone::Head && p.tag == GLOWS)
             );
         }
+        // The bloater's boils glow too.
+        let bloater = read(include_bytes!("../../assets/models/bloater.glb"));
         assert!(
-            parts
+            bloater
                 .iter()
                 .any(|(b, p)| *b == Bone::Torso && p.tag == GLOWS)
-        );
-        assert!(
-            parts
-                .iter()
-                .any(|(b, p)| *b == Bone::Head && p.tag == GLOWS)
         );
     }
 
