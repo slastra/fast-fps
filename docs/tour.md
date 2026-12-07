@@ -41,6 +41,7 @@ src/
     protocol.rs    Survival's wire types.
     hud.rs         The tracker, the wave banner, teammates, being down, the revive prompt,
                    the end of a run. All in the HUD's flat style, like the cards.
+    bites.rs       Being bitten: green at the screen's edges, the bite count, a green bar.
     draft_ui.rs    The cards: flat panels, rarity in the bottom edge.
     art.rs         The cards' icons (game-icons.net, listed in art/icons.txt), built in.
     scene.rs       Broken breaches, pickups, burning and frozen zombies, arcs, bursts, gas.
@@ -72,7 +73,8 @@ src/
     rules.rs       Game modes: `mode`, the `Rules`, `Died`, and the other hooks a mode uses.
     duel.rs        The duel game mode (`mode duel`): rounds, marks, who's in and out.
     survival/      Survival's rules: waves, zombies and their kinds and minds, the grid they
-                   find their way on (nav.rs), what they hear, going down, drops, the draft,
+                   find their way on (nav.rs), what they hear, bites (infection.rs), going
+                   down, drops, the draft,
                    ammo effects, limbs, and its lines in the game's log.
     admin.rs       Who runs a dedicated server's game, and their commands from afar.
     log.rs         The game's log: lines a dedicated server prints for after a session.

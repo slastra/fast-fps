@@ -8,6 +8,7 @@
 //! - [`effects`]: what special ammo, combos and perks do on a hit.
 //! - [`downed`]: going down, reviving, bleeding out.
 //! - [`drops`]: ammo boxes and medkits.
+//! - [`infection`]: zombie bites, draining health until cured.
 //! - [`kinds`]: the leaper's leap, the bloater's burst and gas.
 //! - [`draft`]: offering and taking cards.
 //! - [`loadout`]: what a player's cards give them: weapons, rounds, mods.
@@ -24,6 +25,7 @@ mod draft;
 mod drops;
 mod effects;
 mod hearing;
+mod infection;
 mod kinds;
 mod limbs;
 mod loadout;
@@ -48,7 +50,7 @@ use crate::{
     survival::{
         cards::{Build, Perk},
         cracks::CRACKS,
-        protocol::{Fallen, Offer, Pickup, Survival, Upgrades},
+        protocol::{Bitten, Fallen, Offer, Pickup, Survival, Upgrades},
     },
 };
 use waves::{Cue, Seen};
@@ -83,7 +85,7 @@ pub(super) fn plugin(app: &mut App) {
                 (zombies::spawn, hearing::hear, nav::keep_fields).chain(),
                 kinds::leap,
                 zombies::steer,
-                zombies::attack,
+                (zombies::attack, infection::bite, infection::drain).chain(),
                 kinds::bursts,
                 kinds::gas,
                 status::tick,
@@ -99,7 +101,7 @@ pub(super) fn plugin(app: &mut App) {
                 draft::receive_picks,
                 unstuck,
                 commands::give_card,
-                commands::test_commands,
+                (commands::test_commands, infection::commands),
             )
                 .chain()
                 .after(loadout::equip_all)
@@ -124,6 +126,7 @@ pub(super) fn plugin(app: &mut App) {
     commands::plugin(app);
     downed::plugin(app);
     draft::plugin(app);
+    infection::plugin(app);
     crate::survival::cracks::add_breaches(app);
 }
 
@@ -139,6 +142,8 @@ type Gear = (
     Build,
     Offer,
     Vigor,
+    Bitten,
+    infection::Infection,
     Fallen,
     downed::Bleed,
     downed::RiseIn,

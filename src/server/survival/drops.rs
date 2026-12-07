@@ -1,5 +1,6 @@
 //! Ammo boxes and medkits: a killed zombie sometimes leaves one (more often
-//! for a player with Scavenger), and walking over it takes it.
+//! for a player with Scavenger), and walking over it takes it. A medkit
+//! also cures bites (`infection.rs`).
 
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
@@ -15,7 +16,7 @@ use crate::{
     server::rules::Died,
     survival::{
         cards::{Build, Perk},
-        protocol::{Fallen, Pickup, PickupKind},
+        protocol::{Bitten, Fallen, Pickup, PickupKind},
     },
 };
 
@@ -57,14 +58,19 @@ pub fn drop(
             continue;
         };
         let pos = Vec3::new(pose.pos.x, pose.pos.y - 0.75, pose.pos.z);
-        commands.spawn((
-            Name::new("Pickup"),
-            Replicated,
-            Pickup { kind, pos },
-            Transform::from_translation(pos),
-            Lifetime(SURVIVAL_PICKUP_SECS),
-        ));
+        spawn_pickup(&mut commands, kind, pos);
     }
+}
+
+/// Something to pick up, lying at `pos`.
+pub fn spawn_pickup(commands: &mut Commands, kind: PickupKind, pos: Vec3) {
+    commands.spawn((
+        Name::new("Pickup"),
+        Replicated,
+        Pickup { kind, pos },
+        Transform::from_translation(pos),
+        Lifetime(SURVIVAL_PICKUP_SECS),
+    ));
 }
 
 /// Walk over a pickup to take it; it's gone after a while either way.
@@ -73,7 +79,15 @@ pub fn collect(
     time: Res<Time>,
     mut pickups: Query<(Entity, &Pickup, &mut Lifetime)>,
     mut players: Query<
-        (&Pose, &Build, &mut Kit, &WeaponMods, &mut Health, &Vigor),
+        (
+            &Pose,
+            &Build,
+            &mut Kit,
+            &WeaponMods,
+            &mut Health,
+            &Vigor,
+            &mut Bitten,
+        ),
         (With<Player>, Without<Fallen>, Without<Out>),
     >,
     mut commands: Commands,
@@ -87,7 +101,7 @@ pub fn collect(
         let taker = players
             .iter_mut()
             .find(|p| p.0.pos.distance(pickup.pos + Vec3::Y * 0.9) < SURVIVAL_PICKUP_RANGE);
-        let Some((_, build, mut kit, mods, mut health, vigor)) = taker else {
+        let Some((_, build, mut kit, mods, mut health, vigor, mut bitten)) = taker else {
             continue;
         };
         match pickup.kind {
@@ -96,11 +110,12 @@ pub fn collect(
                 resupply(&mut kit, mods, if bandolier { 1.5 } else { 1.0 });
             }
             PickupKind::Medkit => {
-                if health.0 >= vigor.0 {
-                    // Full: leave it for someone who needs it.
+                if health.0 >= vigor.0 && bitten.0 == 0 {
+                    // Full and clean: leave it for someone who needs it.
                     continue;
                 }
                 health.0 = (health.0 + SURVIVAL_MEDKIT).min(vigor.0);
+                bitten.set_if_neq(Bitten(0));
             }
         }
         commands.entity(entity).despawn();
@@ -127,7 +142,8 @@ mod tests {
     fn scavengers_find_more() {
         let plain = rate(None, PickupKind::Ammo);
         assert!((plain - SURVIVAL_AMMO_DROP).abs() < 0.02, "{plain}");
-        assert_eq!(rate(None, PickupKind::Medkit), 0.0);
+        let med = rate(None, PickupKind::Medkit);
+        assert!((med - SURVIVAL_MED_DROP).abs() < 0.01, "{med}");
         let scav = Build::from_cards(&[id_of("Scavenger")]);
         let ammo = rate(Some(&scav), PickupKind::Ammo);
         assert!((ammo - SURVIVAL_SCAVENGER_AMMO_DROP).abs() < 0.02, "{ammo}");

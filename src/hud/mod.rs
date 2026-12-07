@@ -80,6 +80,7 @@ pub fn label(font: &HudFont, content: &str, color: Color) -> impl Bundle {
 pub(super) fn plugin(app: &mut App) {
     app.add_plugins(FrameTimeDiagnosticsPlugin::default())
         .init_resource::<panels::ForceScores>()
+        .init_resource::<HealthTone>()
         .add_systems(PreStartup, load_font)
         .add_systems(Startup, spawn_hud)
         .add_systems(PreUpdate, feed::collect.after(ClientSystems::Receive))
@@ -135,6 +136,11 @@ pub struct ReloadTrack;
 pub struct ReloadFill;
 #[derive(Component)]
 pub struct ScopeOverlay;
+
+/// A color for the health bar in place of the usual, set by a game mode
+/// (survival's bites turn it green).
+#[derive(Resource, Default)]
+pub struct HealthTone(pub Option<Color>);
 
 #[derive(Component)]
 pub struct HealthText;

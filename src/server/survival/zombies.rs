@@ -1104,6 +1104,7 @@ pub fn attack(
         ),
     >,
     mut hits: Hits,
+    mut bites: MessageWriter<super::infection::Bite>,
 ) {
     let dt = time.delta_secs();
     let targets: Vec<(Entity, Vec3)> = players
@@ -1141,6 +1142,7 @@ pub fn attack(
                     )
                 {
                     hits.wounded(target, &hurt, pos - slam, pos, WeaponKind::Knife);
+                    bites.write(super::infection::Bite(target));
                 }
             }
         }
@@ -1167,6 +1169,7 @@ pub fn attack(
                         hits.hurt(entity, target, zombie.damage(), false, WeaponKind::Knife)
                 {
                     hits.wounded(target, &hurt, pos - at, pos, WeaponKind::Knife);
+                    bites.write(super::infection::Bite(target));
                 }
                 zombie.swing = (t < SWING_SECS).then_some(t);
             }

@@ -12,9 +12,9 @@ use crate::{
     config::MAX_HEALTH,
     console::{ConsoleCommand, Print},
     hud::{
-        ACCENT, AmmoFill, AmmoText, DANGER, DIM, DamageFlash, HealthFill, HealthText, HudFont,
-        MagText, ScoreBoard, ScoreRows, SlotIcon, SlotKey, SlotMark, StatusText, TEXT, WeaponIcon,
-        WeaponName, text,
+        ACCENT, AmmoFill, AmmoText, DANGER, DIM, DamageFlash, HealthFill, HealthText, HealthTone,
+        HudFont, MagText, ScoreBoard, ScoreRows, SlotIcon, SlotKey, SlotMark, StatusText, TEXT,
+        WeaponIcon, WeaponName, text,
     },
     net::{Health, LocalId, Player, PlayerName, Score},
     player::GameInput,
@@ -33,6 +33,7 @@ fn my_health(players: &Query<(&Player, &Health)>, local: &LocalId) -> Option<f32
 
 pub fn vitals(
     local: Res<LocalId>,
+    tone: Res<HealthTone>,
     players: Query<(&Player, &Health)>,
     mut number: Single<(&mut Text, &mut TextColor), With<HealthText>>,
     mut bar: Single<(&mut Node, &mut BackgroundColor), With<HealthFill>>,
@@ -45,7 +46,7 @@ pub fn vitals(
     let color = if hp < 35.0 { DANGER } else { TEXT };
     number.1.0 = color;
     bar.0.width = percent(hp / MAX_HEALTH * 100.0);
-    bar.1.0 = color;
+    bar.1.0 = tone.0.unwrap_or(color);
 }
 
 pub fn weapon(
@@ -169,8 +170,10 @@ pub fn damage_flash(
     mut alpha: Local<f32>,
 ) {
     let hp = my_health(&players, &local);
+    // Only a real hit: a drop under 1.5 is survival's bites draining a point
+    // at a time (`server/survival/infection.rs`), which would keep it lit.
     if let (Some(hp), Some(prev)) = (hp, *last)
-        && hp < prev
+        && prev - hp >= 1.5
     {
         *alpha = (*alpha + 0.35 + (prev - hp) / 100.0).min(0.6);
     }

@@ -24,3 +24,4 @@ leech.png: "heart-drop" by lorc
 twin-belt.png: "heavy-bullets" by delapouite
 supplies.png: "ammo-box" by sbed
 patch-up.png: "first-aid-kit" by delapouite
+antibodies.png: "antibody" by delapouite

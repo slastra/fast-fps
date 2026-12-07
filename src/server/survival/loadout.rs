@@ -9,7 +9,7 @@ use crate::{
     net::{Health, Kit, WeaponMods},
     survival::{
         cards::{Ammo, Build, LEVELED, Perk},
-        protocol::{Offer, Upgrades},
+        protocol::{Bitten, Offer, Upgrades},
     },
     weapon::WeaponKind,
 };
@@ -26,6 +26,8 @@ pub fn fresh() -> impl Bundle {
         Build::from_cards(&[]),
         Offer::default(),
         Vigor(MAX_HEALTH),
+        Bitten(0),
+        super::infection::Infection::default(),
         starting_kit(),
         WeaponMods::default(),
     )

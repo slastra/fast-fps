@@ -12,6 +12,7 @@ pub fn register(app: &mut App) {
         .replicate::<Upgrades>()
         .replicate::<Offer>()
         .replicate::<Pickup>()
+        .replicate::<Bitten>()
         .add_client_message::<PickCard>(Channel::Ordered)
         .add_client_message::<Revive>(Channel::Ordered)
         .add_server_message::<Flash>(Channel::Unreliable);
@@ -63,6 +64,11 @@ pub struct Fallen {
     /// How far a revive has got, 0 to 100.
     pub revive: u8,
 }
+
+/// The zombie bites a player carries, each draining their health
+/// (`server/survival/infection.rs`). Replicated for the HUD and teammates.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bitten(pub u8);
 
 /// A player's cards this run, by id (`survival::cards::CARDS`), in the
 /// order taken. Everything they have follows from this list.

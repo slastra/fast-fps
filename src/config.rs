@@ -130,17 +130,22 @@ pub const SURVIVAL_START_MAGS: u16 = 3;
 /// How often a killed zombie drops an ammo box, or a medkit, and the same
 /// with the Scavenger perk. There are many zombies, so a drop is rarer.
 pub const SURVIVAL_AMMO_DROP: f32 = 0.15;
-pub const SURVIVAL_MED_DROP: f32 = 0.0;
+pub const SURVIVAL_MED_DROP: f32 = 0.03;
 pub const SURVIVAL_SCAVENGER_AMMO_DROP: f32 = 0.3;
 pub const SURVIVAL_SCAVENGER_MED_DROP: f32 = 0.12;
-/// Walk within this of a pickup to take it; it lasts this long.
 /// The tallest step a zombie walks up (a curb, a ramp's lip). Anything
 /// taller is a wall to it.
 pub const SURVIVAL_ZOMBIE_STEP: f32 = 0.45;
+/// Walk within this of a pickup to take it; it lasts this long.
 pub const SURVIVAL_PICKUP_RANGE: f32 = 1.3;
 pub const SURVIVAL_PICKUP_SECS: f32 = 30.0;
-/// Health a medkit gives back.
+/// Health a medkit gives back. It also cures bites.
 pub const SURVIVAL_MEDKIT: f32 = 35.0;
+/// Each zombie bite drains a point of health this often, until the wave
+/// ends, a medkit or a revive; bites stack up to this many. The drain never
+/// takes the last point (`server/survival/infection.rs`).
+pub const SURVIVAL_BITE_SECS: f32 = 3.0;
+pub const SURVIVAL_MAX_BITES: u8 = 5;
 /// How much damage takes off a zombie's leg, and an arm, against its full
 /// health (`server/survival/limbs.rs`).
 pub const SURVIVAL_LEG_HEALTH: f32 = 0.35;

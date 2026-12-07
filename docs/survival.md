@@ -85,8 +85,22 @@ by whoever runs an online game); `mode survival` again starts it over, and `mode
   spare magazine for every gun they own and is offered three cards (see below).
 - **Ammo is scarce.** Guns have the rounds they came with and what you find: a killed zombie
   sometimes drops an ammo box (a magazine for every gun you own; one in seven, as there are
-  so many). Walk over it to take it.
+  so many), and now and then a medkit (one in thirty-three: 35 health back, and it cures
+  bites). Walk over it to take it.
 - **No friendly fire.** Bots can play too, but don't count toward keeping a run alive.
+
+## Bites
+
+Every zombie blow that lands on you is a bite (`server/survival/infection.rs`). Each bite
+drains a point of health every 3 seconds, and they stack up to five, so five drain a point
+every 0.6 s. The drain never takes your last point: it wears you down for the next blow
+rather than downing you itself, and it stops while you're down. Bites last until the wave
+ends, you take a medkit (one is picked up when you're bitten, even at full health), or you
+get up again after going down. While bitten, green throbs in at the screen's edges, five
+pips over your health count the bites, and the health bar turns green. Once you've been
+bitten in a run, the Antibodies card can be offered: bites drain half as fast, and every
+kill heals you 2. The game log says how many bites someone had when they went down. The
+numbers are `SURVIVAL_BITE_SECS` and `SURVIVAL_MAX_BITES` in `config.rs`.
 
 ## Going down
 
@@ -119,7 +133,7 @@ while there's a choice, and once you've added two guns more guns come up half as
 | **Level III** | Legendary | Glock: fully automatic. MP5: no spread from moving. Shotgun: knocks zombies back. AK: spray tightens after 5 shots. Sniper: through 3 zombies. Flintlock: 8 balls a shot |
 | **Ammo** | Rare | One slot (two with Twin Belt): Incendiary (they burn), Frost (they slow, and freeze solid after four hits), Shock (a hit arcs to 2 more), Piercing (through one zombie), Explosive Tip (a burst where it hits), Leech (hits heal you, headshots more) |
 | **Twin Belt** | Legendary | A second ammo slot |
-| **Perks** | Common to legendary | Juggernaut (+50 health), Quick Hands (reload and swap 40% faster), Deadeye (headshots +50%), Second Wind (get up by yourself, once a run), Scavenger (more ammo drops, and medkits), Medic (teammates near you heal), Rally (revive twice as fast, with more health), Barricade (fewer zombies through the crack nearest you), Butcher (knife +50%, knife kills heal), Cluster (grenades burst into bomblets), Last Stand (shoot while down), Bandolier (ammo boxes give half again), Fleet Foot (run 15% faster) |
+| **Perks** | Common to legendary | Juggernaut (+50 health), Quick Hands (reload and swap 40% faster), Deadeye (headshots +50%), Second Wind (get up by yourself, once a run), Scavenger (more ammo drops, and medkits), Medic (teammates near you heal), Rally (revive twice as fast, with more health), Barricade (fewer zombies through the crack nearest you), Butcher (knife +50%, knife kills heal), Cluster (grenades burst into bomblets), Last Stand (shoot while down), Bandolier (ammo boxes give half again), Fleet Foot (run 15% faster), Antibodies (bites drain half as fast, kills heal 2; offered once you've been bitten) |
 | **Refills** | | Supplies (two spare magazines for every gun), offered when you're down to your last magazine of some gun, and Patch Up (full health), offered below half health. Both also fill in when little else is left |
 
 Legendaries appear from wave 6 and get likelier each wave after.
@@ -172,12 +186,15 @@ yet for whoever runs an online game):
 | `show_nav` | Draw the grid zombies walk on near you (dots colored by height, jumps down in magenta) and a line to where each zombie is heading. Again to hide it. |
 | `next_wave` | End the breather now. |
 | `end_wave` | Clear the wave's zombies now. |
+| `bite [n]` | n zombie bites on you now (1 if not given; five at most). |
+| `medkit [x z]` | A medkit at your feet, or at x z. |
 | `offer <card>, <card>[, <card>]` | Offer these cards now (`offer Shotgun, Frost, Hair Trigger`). |
 
 Probe values for scripts: `survival` (`none`, `breather`, `wave`, `over`), `wave`, `zombies`
 (left this wave), `cracks` (open), `fallen` (0 up, 1 down, 2 bled out), `bleed`, `offer`,
 `cards`, `card_names`, `owned`, `spare` (spare rounds for the gun in hand, -1 unlimited),
-`helping` (a downed teammate is in reach), `team_down`, `team_out`, `zombie_near` (meters),
+`helping` (a downed teammate is in reach), `team_down`, `team_out`, `bites` (yours),
+`infected` (players with bites), `zombie_near` (meters),
 `burning`, `chilled`, `frozen`, `crawling`, `leaping`, `tells` (zombies crouched to leap),
 `lost_limbs` (limbs the living zombies have lost), `severed` (limbs lying about),
 `zombie_top` (the highest zombie's collider center; 0.9 on the ground), `zombie_hover`
@@ -196,8 +213,8 @@ The mode is contained: the rest of the game knows nothing of zombies or cards.
 
 | | |
 |---|---|
-| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
-| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait), `forms.rs` (the bloater's body), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
+| `src/server/survival/` | The rules: `mod.rs` (the run, the mode switch), `loadout.rs` (what a player's cards give them: weapons, rounds, mods, and the `Build` the other systems read), `commands.rs` (the test commands), `waves.rs` (phases and sizes, unit tested), `zombies.rs` (the kinds, spawning, minds, walking, attacking), `nav.rs` (the grid and the ways across it, unit tested), `hearing.rs` (who hears what), `infection.rs` (bites and their drain), `limbs.rs` (shooting limbs off), `kinds.rs` (the leaper's leap, the bloater's burst and gas), `status.rs` (burning, chill, frozen), `effects.rs` (ammo, combos, perks on a hit), `downed.rs`, `drops.rs`, `draft.rs` |
+| `src/survival/` | Shared and client: `cards.rs` (the card table and what a hand adds up to, unit tested), `cracks.rs` (which breaches the cracks are, the doors, opening breaches), `protocol.rs` (wire types), `looks.rs` (each kind's bodies, eyes and gait), `forms.rs` (the bloater's body), `draft_ui.rs` (the cards), `art.rs` (the cards' icons), `bites.rs` (being bitten, on the HUD), `sounds.rs` (what plays when), `hud.rs`, `scene.rs` (broken breaches, pickups, effect tints, flashes, gas), `mod.rs` (keys, limits, probe) |
 | `src/config.rs` | `SURVIVAL_*`: wave size, breather lengths, drop rates, bleed-out, revive, how long zombies stay quiet, hunt unseen and look round; wave size and growth, the extra per player, the horde's health, each zombie's pace and lane; `NOISE_*`: how far each noise carries |
 | `src/server/noise.rs` | The `Noise` message any mode can hear: shots, knife swings, explosions, running and landing |
 
@@ -222,6 +239,6 @@ dummies, player ragdolls), `ModeChange` and `Died`, `Kit` (owned weapons and fin
 ## What the tests can't tell you
 
 The scenarios (`survival.cfg`, `survival_down.cfg`, `survival_cards.cfg`,
-`survival_kinds.cfg` and the `survival_coop_*` pair) check that waves, cracks, going down, reviving, bleeding out, the
+`survival_kinds.cfg`, `survival_infection.cfg` and the `survival_coop_*` pair) check that waves, cracks, going down, reviving, bleeding out, bites, the
 draft and the ammo effects work. They can't tell you whether the difficulty curve is fun,
-whether the cards are balanced, or how a horde feels and sounds with a real mouse.
+whether the cards are balanced, whether the bites' drain is paced right, or how a horde feels and sounds with a real mouse.

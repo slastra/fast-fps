@@ -79,6 +79,10 @@ pub fn on_hit(
         if h.weapon == WeaponKind::Knife && h.killed && build.has(Perk::Butcher) {
             heals.push((h.attacker, 15.0));
         }
+        // Antibodies: every kill heals a little.
+        if h.killed && build.has(Perk::Antibodies) {
+            heals.push((h.attacker, 2.0));
+        }
         let Ok((mut status, mut zombie)) = zombies.get_mut(h.target) else {
             continue;
         };

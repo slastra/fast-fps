@@ -19,7 +19,7 @@ use crate::{
     },
     survival::{
         cards::CARDS,
-        protocol::{Fallen, Phase, Survival, Upgrades},
+        protocol::{Bitten, Fallen, Phase, Survival, Upgrades},
     },
 };
 
@@ -75,6 +75,7 @@ pub fn watch(
             Has<Fallen>,
             Has<Out>,
             Option<&Upgrades>,
+            Option<&Bitten>,
         ),
         With<Player>,
     >,
@@ -115,7 +116,7 @@ pub fn watch(
     }
 
     // Players going down, getting up, bleeding out; cards taken.
-    for (entity, pname, joined, fallen, out, upgrades) in &players {
+    for (entity, pname, joined, fallen, out, upgrades, bitten) in &players {
         let state = if out {
             State::Out
         } else if fallen {
@@ -129,8 +130,14 @@ pub fn watch(
             (State::Up, State::Down) => {
                 t.downs += 1;
                 let by = t.downed_by.remove(&entity).unwrap_or("something");
+                let bites = bitten.map_or(0, |b| b.0);
+                let sick = if bites > 0 {
+                    format!(", {} in", count(bites, "bite"))
+                } else {
+                    String::new()
+                };
                 log.write(GameLog(format!(
-                    "{who} down to a {} in wave {}",
+                    "{who} down to a {} in wave {}{sick}",
                     by.to_lowercase(),
                     run.wave
                 )));

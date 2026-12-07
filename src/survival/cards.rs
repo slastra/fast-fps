@@ -89,6 +89,7 @@ pub enum Perk {
     LastStand,
     Bandolier,
     FleetFoot,
+    Antibodies,
 }
 
 impl Perk {
@@ -381,6 +382,12 @@ pub const CARDS: &[Card] = &[
         Supplies,
     ),
     card("Patch Up", "Back to full health", Common, Patch),
+    card(
+        "Antibodies",
+        "Bites drain half as fast; kills heal you 2",
+        Rare,
+        Perk(Perk::Antibodies),
+    ),
 ];
 
 /// The guns that have levels (the knife and grenade don't).
@@ -511,6 +518,8 @@ pub struct Situation {
     /// Without a spare magazine for some gun they own: Supplies may be
     /// offered.
     pub short: bool,
+    /// Bitten by a zombie this run: Antibodies may be offered.
+    pub bitten: bool,
 }
 
 /// Three different cards for a player with `build` after `wave`, drawn by
@@ -524,6 +533,7 @@ pub fn offer(build: &Build, wave: u16, situation: Situation, rng: &mut impl Rng)
             let card = &CARDS[id as usize];
             match card.effect {
                 Perk(p) if p.co_op() && situation.players < 2 => false,
+                Perk(Perk::Antibodies) if !situation.bitten => false,
                 _ => build.eligible(card),
             }
         })
@@ -752,6 +762,23 @@ mod tests {
                 assert!(!kinds[i + 1..].contains(k), "wave {wave}: {kinds:?}");
             }
         }
+    }
+
+    #[test]
+    fn antibodies_wait_for_a_bite() {
+        let build = Build::from_cards(&[]);
+        let mut rng = StdRng::seed_from_u64(4);
+        let antibodies = id_of("Antibodies");
+        let clean =
+            (0..300).filter(|w| offer(&build, w % 20, default(), &mut rng).contains(&antibodies));
+        assert_eq!(clean.count(), 0);
+        let bitten = Situation {
+            bitten: true,
+            ..default()
+        };
+        let offered =
+            (0..300).filter(|w| offer(&build, w % 20, bitten, &mut rng).contains(&antibodies));
+        assert!(offered.count() > 10);
     }
 
     #[test]

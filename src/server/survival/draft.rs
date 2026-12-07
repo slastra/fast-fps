@@ -7,7 +7,7 @@
 use bevy::prelude::*;
 use bevy_replicon::prelude::*;
 
-use super::{Vigor, resupply};
+use super::{Vigor, infection::Infection, resupply};
 use crate::{
     net::{Health, Kit, Player, WeaponMods},
     server::players::{PlayerClient, find_player},
@@ -42,24 +42,26 @@ pub fn offers(
         &mut Health,
         &WeaponMods,
         &Vigor,
+        Option<&Infection>,
     )>,
     people: Query<&Player, With<PlayerClient>>,
 ) {
     let mut rng = rand::rng();
     let team = people.iter().filter(|p| !p.is_bot()).count();
     for Breather(wave) in breathers.read() {
-        for (build, _, mut offered, mut kit, health, mods, vigor) in &mut players {
+        for (build, _, mut offered, mut kit, health, mods, vigor, infection) in &mut players {
             resupply(&mut kit, mods, 1.0);
             let situation = Situation {
                 players: team,
                 hurt: health.0 < vigor.0 * 0.5,
                 short: short(&kit, mods),
+                bitten: infection.is_some_and(|i| i.ever),
             };
             offered.0 = offer(build, *wave, situation, &mut rng);
         }
     }
     if waves.read().count() > 0 {
-        for (_, mut upgrades, mut offered, mut kit, mut health, mods, vigor) in &mut players {
+        for (_, mut upgrades, mut offered, mut kit, mut health, mods, vigor, _) in &mut players {
             let Some(id) = default_pick(&offered.0) else {
                 continue;
             };

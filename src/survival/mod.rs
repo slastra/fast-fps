@@ -7,9 +7,11 @@
 //! - [`cracks`]: where the cracks are and the routes from them.
 //! - [`protocol`]: survival's wire types.
 //! - [`hud`]: the wave line, the cards, being down, reviving.
+//! - [`bites`]: being bitten: the green at the edges, the bite count.
 //! - [`scene`]: cracks, pickups, what's happening to zombies, flashes.
 
 mod art;
+mod bites;
 pub mod cards;
 pub mod cracks;
 mod draft_ui;
@@ -34,7 +36,7 @@ use crate::{
     weapon::{Arsenal, MenuKeys},
 };
 use cards::{Build, CARDS, Perk};
-use protocol::{Fallen, Offer, Phase, PickCard, Revive, Survival, Upgrades};
+use protocol::{Bitten, Fallen, Offer, Phase, PickCard, Revive, Survival, Upgrades};
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Me>()
@@ -47,6 +49,7 @@ pub(super) fn plugin(app: &mut App) {
         )
         .add_systems(Update, probe);
     hud::plugin(app);
+    bites::plugin(app);
     art::plugin(app);
     draft_ui::plugin(app);
     looks::plugin(app);
@@ -71,6 +74,8 @@ pub struct Me {
     pub run: Option<Survival>,
     /// Down, and how long until bleeding out.
     pub fallen: Option<Fallen>,
+    /// Zombie bites draining this player's health.
+    pub bites: u8,
     /// Bled out: watching until the next breather.
     pub out: bool,
     pub offer: Vec<u8>,
@@ -115,6 +120,7 @@ fn sum_up(
         Option<&Upgrades>,
         &Health,
         Option<&Score>,
+        Option<&Bitten>,
     )>,
     mut me: ResMut<Me>,
 ) {
@@ -141,8 +147,9 @@ fn sum_up(
             .collect();
         now.team.sort_by(|a, b| a.name.cmp(&b.name));
         let mine = players.iter().find(|p| p.0.owner == local.0);
-        if let Some((_, _, pose, fallen, out, offer, upgrades, _, score)) = mine {
+        if let Some((_, _, pose, fallen, out, offer, upgrades, _, score, bitten)) = mine {
             now.kills = kills(score);
+            now.bites = bitten.map_or(0, |b| b.0);
             now.fallen = fallen.copied();
             now.out = out;
             now.offer = offer.map(|o| o.0.clone()).unwrap_or_default();
@@ -286,6 +293,7 @@ fn probe(
     zombies: Query<(Entity, &Pose), (With<Mob>, Without<Dead>)>,
     severed: Query<(), With<crate::avatar::Severed>>,
     flashes: Res<scene::Flashes>,
+    bitten: Query<&Bitten, With<Player>>,
     spatial: SpatialQuery,
     time: Res<Time>,
     mut hover: Local<Hover>,
@@ -373,6 +381,8 @@ fn probe(
         probe.set("cards", 0);
         probe.set("team_down", 0);
         probe.set("team_out", 0);
+        probe.set("bites", 0);
+        probe.set("infected", 0);
         return;
     };
     probe.set(
@@ -395,6 +405,8 @@ fn probe(
         },
     );
     probe.set("bleed", me.fallen.map_or(0, |f| f.bleed));
+    probe.set("bites", me.bites);
+    probe.set("infected", bitten.iter().filter(|b| b.0 > 0).count());
     probe.set("offer", me.offer.len());
     probe.set("cards", me.cards.len());
     probe.set(

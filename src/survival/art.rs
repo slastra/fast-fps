@@ -23,7 +23,7 @@ macro_rules! icon {
     };
 }
 
-const ICONS: [(&str, &[u8]); 22] = [
+const ICONS: [(&str, &[u8]); 23] = [
     icon!("juggernaut"),
     icon!("quick-hands"),
     icon!("deadeye"),
@@ -46,6 +46,7 @@ const ICONS: [(&str, &[u8]); 22] = [
     icon!("twin-belt"),
     icon!("supplies"),
     icon!("patch-up"),
+    icon!("antibodies"),
 ];
 
 /// Each card's icon, by card id; `None` for guns and their levels.

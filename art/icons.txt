@@ -24,3 +24,4 @@ Leech|lorc/heart-drop
 Twin Belt|delapouite/heavy-bullets
 Supplies|sbed/ammo-box
 Patch Up|delapouite/first-aid-kit
+Antibodies|delapouite/antibody

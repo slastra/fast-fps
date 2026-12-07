@@ -21,7 +21,7 @@ use crate::{
     },
     survival::{
         cards::{Build, Perk},
-        protocol::{Fallen, Flash, Revive},
+        protocol::{Bitten, Fallen, Flash, Revive},
     },
 };
 
@@ -94,12 +94,13 @@ pub fn fall(
     }
 }
 
-/// Back on their feet with `health`.
+/// Back on their feet with `health`, and their bites cured.
 fn stand_up(commands: &mut Commands, entity: Entity, health: &mut Health, to: f32) {
     health.0 = to;
     commands
         .entity(entity)
-        .remove::<(Fallen, Bleed, RiseIn, Untouchable, Disarmed)>();
+        .remove::<(Fallen, Bleed, RiseIn, Untouchable, Disarmed)>()
+        .insert(Bitten(0));
 }
 
 /// Holding E (`Revive`) beside a fallen teammate brings them back.
