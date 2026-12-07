@@ -5,7 +5,7 @@
 //! | Request | Answer |
 //! |---|---|
 //! | `GET /health` | `ok` |
-//! | `GET /games` | `{protocol, games: [{id, name, mode, players, max}]}` |
+//! | `GET /games` | `{protocol, games: [{id, name, mode, players, max, wave}]}` |
 //! | `POST /games {name, mode, player, protocol, transport}` | starts a game: `{id, token}` |
 //! | `POST /games/<id>/join {player, protocol, transport}` | `{token}` |
 //!
@@ -97,6 +97,8 @@ struct Game {
     port: u16,
     players: u32,
     max: u32,
+    /// The wave a survival game is on (0: none yet, or not survival).
+    wave: u32,
     ready: bool,
     /// Where it takes browser players, and its certificate's hash (hex).
     webtransport: Option<(u16, String)>,
@@ -330,6 +332,8 @@ enum Said {
     Status {
         players: u32,
         mode: String,
+        /// The wave a survival game is on (0: none yet, or not survival).
+        wave: u32,
     },
     Other,
 }
@@ -352,6 +356,7 @@ fn parse_said(line: &str) -> Said {
         Some("status") => Said::Status {
             players: field("players").and_then(|p| p.parse().ok()).unwrap_or(0),
             mode: field("mode").unwrap_or("ffa").to_string(),
+            wave: field("wave").and_then(|w| w.parse().ok()).unwrap_or(0),
         },
         _ => Said::Other,
     }
@@ -401,9 +406,14 @@ fn start_game(shared: &Shared, id: u32, port: u16, mode: &str) -> Result<(), Str
                     game.max = max;
                     game.webtransport = webtransport;
                 }
-                Said::Status { players, mode } => {
+                Said::Status {
+                    players,
+                    mode,
+                    wave,
+                } => {
                     game.players = players;
                     game.mode = mode;
+                    game.wave = wave;
                 }
                 Said::Other => println!("[game {id}] {line}"),
             }
@@ -620,7 +630,7 @@ fn route(request: &mut Request, shared: &Shared) -> (u16, Value) {
                 .iter()
                 .filter(|(_, g)| g.ready)
                 .map(|(id, g)| {
-                    json!({"id": id, "name": g.name, "mode": g.mode, "players": g.players, "max": g.max})
+                    json!({"id": id, "name": g.name, "mode": g.mode, "players": g.players, "max": g.max, "wave": g.wave})
                 })
                 .collect();
             (
@@ -642,7 +652,7 @@ fn route(request: &mut Request, shared: &Shared) -> (u16, Value) {
                 &body.mode
             };
             if !MODES.contains(&mode) {
-                return error(400, "mode must be ffa or duel");
+                return error(400, "mode must be ffa, duel or survival");
             }
             let player = clean_name(&body.player, "someone");
             let name = clean_name(&body.name, &format!("{player}'s game"));
@@ -665,6 +675,7 @@ fn route(request: &mut Request, shared: &Shared) -> (u16, Value) {
                         port,
                         players: 0,
                         max: 0,
+                        wave: 0,
                         ready: false,
                         webtransport: None,
                         _stdin: None,
@@ -744,6 +755,7 @@ mod tests {
             port,
             players: 0,
             max: 16,
+            wave: 0,
             ready: true,
             webtransport: None,
             _stdin: None,
@@ -820,7 +832,16 @@ mod tests {
             parse_said("@fastfps status players=2 mode=duel"),
             Said::Status {
                 players: 2,
-                mode: "duel".into()
+                mode: "duel".into(),
+                wave: 0
+            }
+        );
+        assert_eq!(
+            parse_said("@fastfps status players=3 mode=survival wave=7"),
+            Said::Status {
+                players: 3,
+                mode: "survival".into(),
+                wave: 7
             }
         );
         assert_eq!(parse_said("bot1 spawned"), Said::Other);

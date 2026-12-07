@@ -4,8 +4,9 @@ Every source file starts with a comment saying what it is for. This page is the 
 
 ## The idea
 
-- **The console is the interface.** There are no menus. Hosting, joining, settings, bots and
-  tests are all console commands (`~` in game, `+command` on the command line, or a script).
+- **The console is the interface.** Hosting, joining, settings, bots and tests are all console
+  commands (`~` in game, `+command` on the command line, or a script). The one menu (M) only
+  runs those commands for you, so it can't do anything the console can't.
 - **The server decides, clients ask.** One machine is the authority for damage, score and
   spawning. "Server" includes playing offline: the same code runs either way.
 - **You move yourself.** Each machine simulates its own character and tells the server where
@@ -59,7 +60,7 @@ src/
     protocol.rs    Everything sent over the network. Start here.
     session.rs     host / connect / disconnect / status / name.
     discovery.rs   Finding games on the LAN.
-    lobby.rs       lobby / games / create / join: playing online.
+    lobby.rs       lobby / games / create / join: playing online. Keeps the last list for the menu.
     transport.rs   Opening connections: UDP natively, not yet in a browser.
     admin.rs       Sending host-only commands to the server you're on.
 
@@ -122,6 +123,10 @@ src/
     crosshair.rs   Accuracy crosshair, reload bar, scope.
     panels.rs      Health, weapon and ammo, slots, status, scoreboard.
     feed.rs        The kill feed.
+  menu/          The game menu (M): join, create, offline, LAN, your name. Its buttons run
+                 console commands; `menu` and `menu_press` drive it from scripts.
+    mod.rs         What it does: opening, the buttons' commands, the name field.
+    ui.rs          How it looks, and hiding the HUD under it.
   sound/         Sound effects, embedded from assets/sounds/, heard from where they're made;
                  footsteps (steps.rs).
   debug/         Commands for testing: screenshot, tp, look, r_* switches, the probe, and fit

@@ -51,7 +51,7 @@ use bevy_replicon::prelude::*;
 use crate::{
     config::{DEFAULT_PORT, IDLE_SECS, MAX_CLIENTS, PROTOCOL_ID},
     console::{Console, Print},
-    net::{Duel, Health, HostOptions, Player, PlayerName, protocol_text, start_server},
+    net::{GameMode, Health, HostOptions, Player, PlayerName, protocol_text, start_server},
     server::{
         PlayerClient,
         log::{GameLog, who},
@@ -343,17 +343,21 @@ fn players_here(players: &Query<&Player, With<PlayerClient>>) -> usize {
     players.iter().filter(|p| !p.is_bot()).count()
 }
 
-/// Tell the lobby how many are playing and what, whenever that changes.
+/// Tell the lobby how many are playing, what, and (in survival) the wave
+/// they're on, whenever that changes.
 fn report(
     players: Query<&Player, With<PlayerClient>>,
-    duels: Query<(), With<Duel>>,
-    mut last: Local<Option<(usize, bool)>>,
+    mode: Query<&GameMode>,
+    runs: Query<&crate::survival::protocol::Survival>,
+    mut last: Local<Option<(usize, String, u16)>>,
 ) {
-    let now = (players_here(&players), !duels.is_empty());
-    if *last != Some(now) {
+    let mode = mode.single().map_or("ffa", |m| m.0.as_str());
+    let wave = runs.single().map_or(0, |r| r.wave);
+    let now = (players_here(&players), mode.to_string(), wave);
+    if last.as_ref() != Some(&now) {
+        let line = format!("status players={} mode={} wave={}", now.0, now.1, now.2);
         *last = Some(now);
-        let mode = if now.1 { "duel" } else { "ffa" };
-        announce(&format!("status players={} mode={mode}", now.0));
+        announce(&line);
     }
 }
 

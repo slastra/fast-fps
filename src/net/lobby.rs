@@ -35,6 +35,8 @@ pub(super) fn plugin(app: &mut App) {
         receive: Mutex::new(receive),
         listed: 0,
     })
+    .init_resource::<Listed>()
+    .add_message::<AskGames>()
     .add_systems(Update, (lobby_commands, answers));
 
     app.console_command("lobby", "[url]", "show or set the online lobby")
@@ -57,14 +59,36 @@ struct Lobby {
 }
 
 /// A game as the lobby lists it.
-#[derive(Deserialize, Debug, Clone)]
-struct GameInfo {
-    id: u32,
-    name: String,
-    mode: String,
-    players: u32,
-    max: u32,
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct GameInfo {
+    pub id: u32,
+    pub name: String,
+    pub mode: String,
+    pub players: u32,
+    pub max: u32,
+    /// The wave a survival game is on (0 for none; an older lobby sends
+    /// nothing).
+    #[serde(default)]
+    pub wave: u32,
 }
+
+/// The games the lobby listed last, for the menu (`menu/`). `asked` counts
+/// the answers, so a change is easy to spot even when the list is the same.
+#[derive(Resource, Default)]
+pub struct Listed {
+    pub games: Vec<GameInfo>,
+    pub answers: u32,
+    /// Where they were asked for.
+    pub lobby: String,
+    /// Why the last quiet ask failed, if it did.
+    pub error: Option<String>,
+    /// The game the lobby last gave this player a ticket to.
+    pub joined: Option<String>,
+}
+
+/// Ask the lobby for its games without printing them: the menu's refresh.
+#[derive(Message, Clone, Copy)]
+pub struct AskGames;
 
 #[derive(Deserialize)]
 struct Listing {
@@ -113,19 +137,33 @@ struct JoinBody<'a> {
 
 /// What came back from the lobby.
 enum Answer {
-    /// The list of games, to print, or to find `join`'s game in.
+    /// The list of games, to print (unless `quiet`), or to find `join`'s
+    /// game in.
     Games {
         games: Vec<GameInfo>,
         join: Option<String>,
+        quiet: bool,
     },
     Ticket(Ticket),
     Failed(String),
+    /// A quiet ask failed: the menu shows it, the console doesn't.
+    QuietFailed(String),
 }
 
 /// Send a request; its answer arrives as an [`Answer`].
 fn ask<T: for<'a> Deserialize<'a>>(
     request: ehttp::Request,
     send: &mpsc::Sender<Answer>,
+    then: impl FnOnce(T) -> Answer + Send + 'static,
+) {
+    ask_as(request, send, false, then);
+}
+
+/// [`ask`], and if `quiet`, a failure isn't printed.
+fn ask_as<T: for<'a> Deserialize<'a>>(
+    request: ehttp::Request,
+    send: &mpsc::Sender<Answer>,
+    quiet: bool,
     then: impl FnOnce(T) -> Answer + Send + 'static,
 ) {
     let send = send.clone();
@@ -144,16 +182,21 @@ fn ask<T: for<'a> Deserialize<'a>>(
                 ),
             }),
         };
+        let answer = match answer {
+            Answer::Failed(why) if quiet => Answer::QuietFailed(why),
+            other => other,
+        };
         let _ = send.send(answer);
     });
 }
 
-fn list_games(lobby: &Lobby, join: Option<String>) {
+fn list_games(lobby: &Lobby, join: Option<String>, quiet: bool) {
     let request = ehttp::Request::get(format!("{}/games", lobby.url));
-    ask(request, &lobby.send, move |listing: Listing| {
+    ask_as(request, &lobby.send, quiet, move |listing: Listing| {
         Answer::Games {
             games: listing.games,
             join,
+            quiet,
         }
     });
 }
@@ -161,6 +204,7 @@ fn list_games(lobby: &Lobby, join: Option<String>) {
 #[allow(clippy::too_many_arguments)]
 fn lobby_commands(
     mut cmds: MessageReader<ConsoleCommand>,
+    mut quiet_asks: MessageReader<AskGames>,
     mut lobby: ResMut<Lobby>,
     name: Res<LocalName>,
     protocol: Res<ProtocolHash>,
@@ -170,6 +214,9 @@ fn lobby_commands(
     mut save: MessageWriter<SaveSetting>,
 ) {
     let busy = server.is_some() || client.is_some();
+    if quiet_asks.read().count() > 0 {
+        list_games(&lobby, None, true);
+    }
     for cmd in cmds.read() {
         match cmd.name.as_str() {
             "lobby" => match cmd.arg(0) {
@@ -186,7 +233,7 @@ fn lobby_commands(
             },
             "games" => {
                 print.write(Print(format!("asking {}...", lobby.url)));
-                list_games(&lobby, None);
+                list_games(&lobby, None, false);
             }
             "create" | "join" if busy => {
                 print.write(Print::error("'disconnect' first"));
@@ -216,7 +263,7 @@ fn lobby_commands(
                     print.write(Print::error("usage: join <id|name>"));
                     continue;
                 }
-                list_games(&lobby, Some(cmd.args.join(" ")));
+                list_games(&lobby, Some(cmd.args.join(" ")), false);
             }
             _ => {}
         }
@@ -283,6 +330,7 @@ fn answers(
     name: Res<LocalName>,
     protocol: Res<ProtocolHash>,
     mut local_id: ResMut<LocalId>,
+    mut listed: ResMut<Listed>,
     mut print: MessageWriter<Print>,
     probe: Option<ResMut<Probe>>,
 ) {
@@ -295,8 +343,24 @@ fn answers(
             Answer::Failed(why) => {
                 print.write(Print::error(why));
             }
-            Answer::Games { games, join: None } => {
+            Answer::QuietFailed(why) => {
+                listed.error = Some(why);
+                listed.lobby = lobby.url.clone();
+                listed.answers += 1;
+            }
+            Answer::Games {
+                games,
+                join: None,
+                quiet,
+            } => {
                 lobby.listed = games.len();
+                listed.answers += 1;
+                listed.lobby = lobby.url.clone();
+                listed.games = games.clone();
+                listed.error = None;
+                if quiet {
+                    continue;
+                }
                 if games.is_empty() {
                     print.write(Print::new("no games yet; start one with 'create'"));
                 }
@@ -310,8 +374,12 @@ fn answers(
             Answer::Games {
                 games,
                 join: Some(wanted),
+                ..
             } => {
                 lobby.listed = games.len();
+                listed.answers += 1;
+                listed.lobby = lobby.url.clone();
+                listed.games = games.clone();
                 let game = match find_game(&games, &wanted) {
                     Ok(game) => game,
                     Err(why) => {
@@ -332,6 +400,7 @@ fn answers(
                 }
             }
             Answer::Ticket(ticket) => {
+                listed.joined = Some(ticket.name.clone());
                 let token = hex_bytes(&ticket.token)
                     .and_then(|bytes| ConnectToken::read(&mut bytes.as_slice()).ok());
                 let Some(token) = token else {
@@ -376,6 +445,7 @@ mod tests {
                 mode: "ffa".into(),
                 players: 0,
                 max: 16,
+                wave: 0,
             })
             .collect()
     }

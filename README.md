@@ -5,9 +5,9 @@ Low-poly LAN shooter and game boilerplate with spray patterns, ragdolls, and a s
 ![The keep at dusk](docs/img/dusk.jpg)
 
 A small first-person shooter in [Bevy](https://bevyengine.org/) 0.20, built to be copied and
-turned into your own game. There are no menus. Everything runs from the `~` console, and the
-same console is how the tests drive the game, which makes it a good fit for working with AI
-coding agents.
+turned into your own game. Everything runs from the `~` console, and the same console is how
+the tests drive the game, which makes it a good fit for working with AI coding agents. A menu
+(M) fronts the commands for joining and starting games.
 
 ## Features
 

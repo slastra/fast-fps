@@ -1,5 +1,6 @@
 //! Key bindings, mouse capture, and whether gameplay input is live
-//! (it isn't while the console is open or the mouse is released).
+//! (it isn't while the console or the menu is open, or the mouse is
+//! released).
 
 use bevy::{
     ecs::{lifecycle::HookContext, world::DeferredWorld},
@@ -9,7 +10,7 @@ use bevy::{
 use bevy_ahoy::prelude::*;
 use bevy_enhanced_input::prelude::{Press, *};
 
-use crate::{console::Console, platform, player::LocalPlayer};
+use crate::{console::Console, menu::Menu, platform, player::LocalPlayer};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_input_context::<PlayerInput>()
@@ -102,12 +103,13 @@ impl PlayerInput {
 
 pub fn update_game_input(
     console: Res<Console>,
+    menu: Res<Menu>,
     cursor: Single<&CursorOptions>,
     mut input: ResMut<GameInput>,
     mut commands: Commands,
     player: Single<Entity, With<LocalPlayer>>,
 ) {
-    let enabled = !console.open && cursor.grab_mode == CursorGrabMode::Locked;
+    let enabled = !console.open && !menu.open && cursor.grab_mode == CursorGrabMode::Locked;
     if enabled != input.enabled {
         input.enabled = enabled;
         commands
@@ -116,9 +118,10 @@ pub fn update_game_input(
     }
 }
 
-/// Click to grab the mouse, Esc or the console releases it.
+/// Click to grab the mouse; Esc, the console or the menu releases it.
 pub fn grab_cursor(
     console: Res<Console>,
+    menu: Res<Menu>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut cursor: Single<&mut CursorOptions>,
@@ -137,16 +140,19 @@ pub fn grab_cursor(
         }
     }
     let locked = cursor.grab_mode == CursorGrabMode::Locked;
-    let release = console.open || keys.just_pressed(KeyCode::Escape) || !window.focused;
+    let release =
+        console.open || menu.open || keys.just_pressed(KeyCode::Escape) || !window.focused;
     if locked && release {
         cursor.grab_mode = CursorGrabMode::None;
         cursor.visible = true;
     } else if !locked
         && !console.open
-        // Closing the console takes the mouse back too, except in a browser,
-        // which only lets a page take the mouse right after a click.
+        && !menu.open
+        // Closing the console or the menu takes the mouse back too, except
+        // in a browser, which only lets a page take the mouse right after a
+        // click.
         && (mouse.just_pressed(MouseButton::Left)
-            || (console.is_changed() && !cfg!(target_arch = "wasm32")))
+            || ((console.is_changed() || menu.is_changed()) && !cfg!(target_arch = "wasm32")))
     {
         cursor.grab_mode = CursorGrabMode::Locked;
         cursor.visible = false;

@@ -19,6 +19,8 @@ mod protocol;
 mod session;
 mod transport;
 
+pub use discovery::Discovery;
+pub use lobby::{AskGames, GameInfo, Listed};
 pub use protocol::*;
 pub use session::{LocalId, LocalName};
 pub use transport::{HostOptions, start_server};

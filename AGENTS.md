@@ -4,8 +4,8 @@ This file is for AI coding agents (and people). It is the one source of truth; `
 and `GEMINI.md` only point here.
 
 fast-fps is a small low-poly LAN shooter built on Bevy 0.20, and a starting point for other
-games. It has no menus: everything runs from an in-game console, and that same console is how
-tests drive the game.
+games. Everything runs from an in-game console, and that same console is how tests drive the
+game. Its one menu (`src/menu/`, M in game) only presses console commands for you.
 
 ## Commands
 
@@ -51,6 +51,7 @@ scripts/new-game.sh ~/Projects/Rust/my-game   # start a new game from this one
 | How other players look and move | `src/avatar/` |
 | Keys and mouse | `src/player/input.rs` |
 | The HUD | `src/hud/` |
+| The game menu (join, create, offline, LAN, name) | `src/menu/` |
 | Console commands for testing | `src/debug/` |
 | The headless server (`--dedicated`) | `src/dedicated.rs`, `src/main.rs` |
 | Online play: the lobby and its commands | `lobby/`, `src/net/lobby.rs`, `docs/online.md` |

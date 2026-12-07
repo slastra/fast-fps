@@ -21,6 +21,8 @@ tests/harness/duel.cfg
 -t 240 -S "--port 27593 +mode survival +wave_size 3 steady" tests/harness/survival_log.cfg
 # Online: the lobby starts a game, two players join it with tokens and duel.
 -L tests/harness/online_a.cfg tests/harness/online_b.cfg
+# The menu online: one player starts survival from it, the other joins from its list.
+-t 150 -L tests/harness/online_menu_a.cfg tests/harness/online_menu_b.cfg
 # Survival: a solo run, going down and bleeding out, the cards, and co-op revive.
 tests/harness/survival.cfg
 -t 200 tests/harness/survival_down.cfg

@@ -162,6 +162,8 @@ allows a tiny rounding error); anything else compares as text, ignoring case, wi
 | `out`, `on_mark` | `1` if you're out of play (dead this round, or watching); `1` if you're standing on your mark |
 | `holstered`, `raised` | `1` while a duelist's pistol is still in the holster; how far it has come up since the draw, `0.00` to `1.00` |
 | `lobby_games` | how many games the online lobby listed, the last time anything asked it (`games`, `join`) |
+| `menu`, `menu_view` | `1` while the game menu is up; its list, `online` or `lan` |
+| `menu_games`, `menu_error` | how many games the menu lists (it asks the lobby every 8 s while up); `1` if its status line shows an error |
 | `sens`, `fov` | view settings |
 | `sky` | `night`, `dusk`, `dawn` or `day` |
 | `name`, `time`, `fps` | your name, game seconds since start, frame rate |
@@ -287,6 +289,7 @@ sleep 25; scripts/harness.sh tests/harness/mixed_native.cfg
 | `duel.cfg` | A duel against bots: the marks, the hold, the quick draw, a low shot, rounds to 3-1, the next duelist. |
 | `dedicated_a.cfg` + `dedicated_b.cfg` (`-S`) | Two players duel on a headless dedicated server; the first runs it and ends the duel. |
 | `online_a.cfg` + `online_b.cfg` (`-L`) | One player starts a duel in the lobby, the other finds and joins it, they play a round, and the empty game shuts down. |
+| `online_menu_a.cfg` + `online_menu_b.cfg` (`-L`) | The same through the menu: one player starts survival from its tile, the other sees it listed with its wave, joins from its row, then leaves for Play offline. |
 
 ## When it doesn't work
 

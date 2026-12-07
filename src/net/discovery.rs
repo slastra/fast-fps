@@ -58,6 +58,17 @@ pub struct Discovery {
 }
 
 impl Discovery {
+    /// Games seen on the LAN since the last search began: where, and what
+    /// each said about itself.
+    pub fn found(&self) -> &[(SocketAddr, String)] {
+        &self.found
+    }
+
+    /// Still listening for games.
+    pub fn searching(&self) -> bool {
+        self.socket.is_some()
+    }
+
     pub fn start(&mut self, auto_connect: bool, print: &mut MessageWriter<Print>) {
         let socket = match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, DISCOVERY_PORT)) {
             Ok(s) => s,

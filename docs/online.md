@@ -44,6 +44,15 @@ your game                       the server (one Docker container)
 
 ## Playing
 
+The menu is up when the game starts and after leaving a game; M brings it back. It lists the
+lobby's games (refreshed every 8 seconds while it's up), with their mode, players and the wave
+a survival game is on, and a Join on each. The tiles on the right start a game, named after
+you. Play offline starts survival on your own machine, LAN game lists games on this network
+(not in a browser), and the name field top right is the `name` command. Every button runs the
+console command below, and what that command says shows under the list for a few seconds.
+
+Or in the console:
+
 ```
 games                   list the games
 create duel Fast hands  start a game (ffa, duel or survival, then an optional name) and join it
@@ -144,5 +153,7 @@ ssh root@179.236.94.150 'docker service logs --since 2h -t --raw fast-fps-server
 
 ## Not covered by the tests
 
-`tests/harness/online_*.cfg` runs the lobby, a game and two players on one machine. Latency,
-packet loss and players' home routers on the real internet are not tested.
+`tests/harness/online_*.cfg` runs the lobby, a game and two players on one machine.
+`online_menu_*.cfg` does it through the menu's buttons (`menu_press`), which is the same path a
+click takes, but the clicking, hovering and typing a name with a real mouse and keyboard are
+not tested. Latency, packet loss and players' home routers on the real internet are not tested.

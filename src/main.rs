@@ -15,6 +15,7 @@ mod duel;
 mod hud;
 mod kit;
 mod lowpoly;
+mod menu;
 mod net;
 mod physics;
 mod platform;
@@ -111,6 +112,7 @@ fn game() -> AppExit {
             avatar::plugin,
             duel::plugin,
             survival::plugin,
+            menu::plugin,
         ))
         .run()
 }
