@@ -35,6 +35,26 @@ pub const DEDICATED_TICK_HZ: f64 = 60.0;
 /// A dedicated server with no players for this many seconds shuts down.
 pub const IDLE_SECS: f32 = 120.0;
 
+/// At most this many mobs' states are sent each tick, the ones that matter
+/// most first (`server/netmob.rs`). Replication ticks 64 times a second, so
+/// with 90 zombies near ones go about 30 times a second and far ones about
+/// 8, in under 30 KB/s a client.
+pub const NET_MOB_BUDGET: usize = 24;
+/// A mob within this many meters of a player is near, and sent most often;
+/// within [`NET_MOB_MID`], half as often; farther, a quarter.
+pub const NET_MOB_NEAR: f32 = 15.0;
+pub const NET_MOB_MID: f32 = 40.0;
+/// Clients draw mobs this far in the past, between two states the server
+/// sent, so a lost packet or two never shows (`avatar/interp.rs`).
+pub const NET_INTERP_SECS: f32 = 0.1;
+/// Past the newest state it has, a client carries a mob on along its
+/// velocity for at most this long, then holds it.
+pub const NET_EXTRAPOLATE_SECS: f32 = 0.15;
+/// The server judges a shot against where mobs were on the shooter's
+/// screen, as far back as this (`server/lagcomp.rs`). Longer would let a
+/// laggy player hit zombies that have already got round a corner.
+pub const NET_UNLAG_SECS: f32 = 0.25;
+
 // --- Player ----------------------------------------------------------------
 
 pub const MAX_HEALTH: f32 = 100.0;

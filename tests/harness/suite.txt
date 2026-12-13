@@ -6,6 +6,8 @@ tests/harness/spray.cfg
 tests/harness/anim.cfg
 tests/harness/artifacts.cfg
 tests/harness/lan_host.cfg tests/harness/lan_client.cfg
+tests/harness/net_horde_host.cfg tests/harness/net_horde_client.cfg
+tests/harness/net_unlag_host.cfg tests/harness/net_unlag_client.cfg
 -c target/harness/settings tests/harness/settings_save.cfg
 -c target/harness/settings tests/harness/settings_load.cfg
 -s 1600x900 tests/harness/hud.cfg

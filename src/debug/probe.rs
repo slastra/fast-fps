@@ -41,7 +41,8 @@ use crate::{
 const DEFAULT_TIMEOUT: f32 = 10.0;
 
 pub(super) fn plugin(app: &mut App) {
-    app.init_resource::<Probe>().add_systems(Update, probe);
+    app.init_resource::<Probe>()
+        .add_systems(Update, (probe, net_probe, hit_probe));
 
     app.console_command("state", "[key ...]", "print probe values (all if no keys)")
         .console_command(
@@ -133,6 +134,35 @@ impl Condition {
             self.key, self.op, self.value, self.key
         )
     }
+}
+
+/// The connection, as a client: what arrives each second (`net_kbps`), the
+/// round trip (`net_rtt`, ms) and the packet loss (`net_loss`, %). All 0
+/// when not a client.
+fn net_probe(
+    stats: Option<Res<ClientStats>>,
+    state: Res<State<ClientState>>,
+    mut probe: ResMut<Probe>,
+) {
+    let s = match (stats, state.get()) {
+        (Some(s), ClientState::Connected) => *s,
+        _ => ClientStats::default(),
+    };
+    probe.set("net_kbps", format!("{:.1}", s.received_bps / 1024.0));
+    probe.set("net_rtt", format!("{:.0}", s.rtt * 1000.0));
+    probe.set("net_loss", format!("{:.1}", s.packet_loss * 100.0));
+}
+
+/// Hits the server confirmed to this player (`hits`), and to the head
+/// (`head_hits`); the fastest a mob has been drawn moving (`mob_fastest`).
+fn hit_probe(
+    marker: Res<crate::weapon::HitMarker>,
+    drawn: Res<crate::avatar::interp::Drawn>,
+    mut probe: ResMut<Probe>,
+) {
+    probe.set("mob_fastest", format!("{:.1}", drawn.fastest));
+    probe.set("hits", marker.hits);
+    probe.set("head_hits", marker.heads);
 }
 
 /// Fill in the built-in probe values.

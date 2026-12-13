@@ -15,7 +15,7 @@
 //!
 //! ```text
 //! log 12:04 wave 3: 7 zombies (walker 5, crawler 2), 2 cracks, 3 players up
-//! log 12:30 status shaun#0 41ms 0.0% 100hp, player#1 88ms 1.5% 40hp; tick 2.1ms avg 9.8 max
+//! log 12:30 status shaun#0 41ms 0.0% 18KB/s 100hp, player#1 88ms 1.5% 21KB/s 40hp; tick 2.1ms avg 9.8 max
 //! ```
 //!
 //! With nobody in the game for [`Dedicated::idle_secs`] it exits, so an
@@ -204,7 +204,7 @@ fn write_log(time: Res<Time<Real>>, mut lines: MessageReader<GameLog>) {
 }
 
 /// Every [`STATUS_SECS`] while anyone is playing: each player's ping,
-/// packet loss and health, and how long the server took over each frame
+/// packet loss, what the server sends them a second and their health, and how long the server took over each frame
 /// (its work, not the wait for the next tick).
 fn status(
     time: Res<Time<Real>>,
@@ -239,10 +239,11 @@ fn status(
             .map(|(_, client, name, joined, health)| {
                 let s = client.0.entity().and_then(|e| stats.get(e).ok());
                 format!(
-                    "{} {:.0}ms {:.1}% {:.0}hp",
+                    "{} {:.0}ms {:.1}% {:.0}KB/s {:.0}hp",
                     who(*name, *joined),
                     s.map_or(0.0, |s| s.0.rtt * 1000.0),
                     s.map_or(0.0, |s| s.0.packet_loss * 100.0),
+                    s.map_or(0.0, |s| s.0.sent_bps / 1024.0),
                     health.map_or(0.0, |h| h.0),
                 )
             })

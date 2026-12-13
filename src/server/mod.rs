@@ -8,6 +8,8 @@
 //! - [`combat`]: turning `Fire` and `Melee` messages into damage and kills.
 //! - [`grenades`]: thrown grenades, their flight and their blast.
 //! - [`dummies`]: the practice targets.
+//! - [`netmob`]: sending mobs a few at a time, by how much they matter.
+//! - [`lagcomp`]: judging shots at mobs where the shooter saw them.
 //! - [`bots`]: practice bots driven from the console.
 //! - [`rules`]: what game modes share: `Rules`, the `mode` command, deaths.
 //! - [`duel`]: the duel game mode (`mode duel`).
@@ -18,7 +20,9 @@ pub mod combat;
 mod duel;
 mod dummies;
 mod grenades;
+pub mod lagcomp;
 pub mod log;
+mod netmob;
 pub mod noise;
 pub mod players;
 pub mod rules;
@@ -85,6 +89,8 @@ pub(super) fn plugin(app: &mut App) {
         .add_observer(on_client_authorized)
         .add_observer(on_client_removed)
         .add_plugins((
+            lagcomp::plugin,
+            netmob::plugin,
             rules::plugin,
             admin::plugin,
             bots::plugin,

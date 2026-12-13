@@ -69,6 +69,8 @@ commands run at startup.
 | `screenshot <name>` | Save a PNG (into `$SCREENSHOT_DIR` if set). |
 | `tp <x> <y> <z>` | Teleport your character. |
 | `look <yaw> <pitch>` | Set view angles in degrees. |
+| `aim_mob <0\|1>` | Keep aiming at the nearest living mob's head as it's drawn here, so a test's shots go where a player would aim. |
+| `sv_unlag [0\|1]` | On the server: judge shots at mobs where the shooter saw them (default 1), or, with 0, where they are now. For tests. |
 | `spin <deg/s>` | Turn steadily; 0 stops. |
 | `walk <secs> [right forward]` | Hold the movement keys from a script: forward, or that way (`1 0` is right). |
 | `jump` | Jump, from a script. |

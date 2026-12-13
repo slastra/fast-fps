@@ -45,6 +45,10 @@ pub enum Swing {
 pub struct HitMarker {
     pub time: f32,
     pub kill: bool,
+    /// Hits the server has confirmed, and how many were to the head (for
+    /// tests: the probe's `hits` and `head_hits`).
+    pub hits: u32,
+    pub heads: u32,
 }
 
 /// Scales `tan(fov / 2)`: 1.0 unzoomed, smaller when scoped. The view

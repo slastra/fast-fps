@@ -5,11 +5,14 @@
 //! - [`ik`]: two-bone inverse kinematics.
 //! - [`anim`]: animation parameters and the pose solver.
 //! - [`ragdoll`]: physics corpses.
+//! - [`interp`]: drawing mobs a moment in the past, between states the
+//!   server sent.
 //!
 //! Your own body isn't drawn; you only see your view model.
 
 pub mod anim;
 mod ik;
+pub mod interp;
 pub mod mob;
 pub mod physique;
 mod ragdoll;
@@ -25,7 +28,7 @@ use anim::AvatarAnim;
 use rig::AvatarRig;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_plugins(mob::plugin)
+    app.add_plugins((mob::plugin, interp::plugin))
         .init_resource::<ragdoll::Ragdolls>()
         .add_observer(dress_player)
         .add_systems(
@@ -134,12 +137,10 @@ fn damaged(
 }
 
 /// Replicated poses arrive at the server tick rate; ease toward them.
+/// (Mobs are drawn on the server's clock instead, `interp.rs`.)
 pub fn smooth_remote(
     time: Res<Time>,
-    mut remotes: Query<
-        (&Pose, &mut Transform),
-        (With<Remote>, Or<(With<Player>, With<Dummy>, With<Mob>)>),
-    >,
+    mut remotes: Query<(&Pose, &mut Transform), (With<Remote>, Or<(With<Player>, With<Dummy>)>)>,
 ) {
     let dt = time.delta_secs();
     for (pose, mut transform) in &mut remotes {

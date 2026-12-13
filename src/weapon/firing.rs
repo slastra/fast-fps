@@ -11,6 +11,7 @@ use super::{
     fx::{self, Decals, FxAssets, FxRng},
 };
 use crate::{
+    avatar::interp::ServerClock,
     config::SHOT_RANGE,
     console::ConsoleCommand,
     net::{Fire, HitConfirm, WeaponMods},
@@ -81,7 +82,7 @@ pub fn fire(
     mut scripted: ResMut<ScriptedFire>,
     rig: Single<&GlobalTransform, With<ViewRig>>,
     camera: Single<&GlobalTransform, With<WorldCamera>>,
-    muzzles: Res<Muzzles>,
+    (muzzles, clock): (Res<Muzzles>, Res<ServerClock>),
     spatial: SpatialQuery,
     mut shots: MessageWriter<Fire>,
     mut commands: Commands,
@@ -224,6 +225,7 @@ pub fn fire(
         weapon: kind,
         origin,
         dirs,
+        view: clock.shown.unwrap_or(-1.0),
     });
 
     arsenal.spray = (arsenal.spray + 1.0).min(arsenal.mag(kind) as f32);
@@ -312,6 +314,8 @@ pub fn hit_confirms(
         if arsenal.current == WeaponKind::Knife {
             play(&mut commands, &sounds.knife_flesh, 0.7);
         }
+        marker.hits += 1;
+        marker.heads += confirm.head as u32;
         marker.time = if confirm.kill { 0.45 } else { 0.18 };
         marker.kill = confirm.kill;
         let sound = if confirm.kill {

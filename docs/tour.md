@@ -114,6 +114,8 @@ src/
     ragdoll.rs     Physics corpses, and limbs that have come off.
     mob.rs         Bodies for a mode's enemies (`Mob`): up to eight per kind, each a
                    shared set of meshes; limbs a mob has lost fall off.
+    interp.rs      Drawing mobs a moment in the past, between the states the server sent,
+                   on a clock of server ticks that shots are judged by.
 
   world/         The map.
     arena.rs       The layout. Edit this to change the map.
@@ -161,7 +163,7 @@ Following one shot through the code shows how the pieces connect.
    view rig, the spray pattern and the accuracy cone, draws your tracer immediately, and sends
    a `Fire` message with the directions.
 2. **`server/combat.rs` `receive_fire`** (the server). It ray casts each direction against the
-   world and the hitboxes. On a hit it lowers `Health`, and on a kill it updates `Score`,
+   world and the hitboxes, with mobs where they were on your screen (`server/lagcomp.rs`). On a hit it lowers `Health`, and on a kill it updates `Score`,
    tells the victim where to respawn (`Respawn`), and writes to the kill feed (`Feed`).
 3. The server sends `ShotFx` to everyone else (so they see a tracer), `HitConfirm` to you (so
    your crosshair flashes), and `Damaged` to everyone (so the victim flinches or ragdolls).

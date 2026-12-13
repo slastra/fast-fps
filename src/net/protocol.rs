@@ -16,7 +16,8 @@ use crate::weapon::WeaponKind;
 pub(super) fn register(app: &mut App) {
     app.replicate::<Player>()
         .replicate::<PlayerName>()
-        .replicate::<Pose>()
+        // Mobs send a smaller `MobState` instead, a few at a time (server/netmob.rs).
+        .replicate_filtered::<Pose, Without<Mob>>()
         .replicate::<Health>()
         .replicate::<Score>()
         .replicate::<Loadout>()
@@ -44,7 +45,8 @@ pub(super) fn register(app: &mut App) {
         .replicate::<Kit>()
         .replicate::<WeaponMods>()
         .replicate::<Mob>()
-        .replicate::<Dead>();
+        .replicate::<Dead>()
+        .replicate::<MobState>();
     // Game modes keep their own wire types in their own modules; they are
     // registered here, last, so the order is still fixed.
     crate::survival::protocol::register(app);
@@ -177,6 +179,11 @@ pub struct Fire {
     pub weapon: WeaponKind,
     pub origin: Vec3,
     pub dirs: Vec<Vec3>,
+    /// The server time (in [`MobState::at`]'s milliseconds) of the mobs on
+    /// the shooter's screen (`avatar/interp.rs`), so the server can judge the
+    /// shot against where they were (`server/lagcomp.rs`). Negative on the
+    /// host and offline: now.
+    pub view: f64,
 }
 
 /// Client -> server: I switched weapons (so others see it).
@@ -540,3 +547,129 @@ impl Mob {
 /// it, then the server removes it.
 #[derive(Component, Serialize, Deserialize, Clone, Copy, Debug)]
 pub struct Dead;
+
+/// A mob's [`Pose`] as it crosses the wire: a third the size, and sent only
+/// as often as the mob matters (`server/netmob.rs`). Clients turn it back
+/// into a `Pose` (`avatar/interp.rs`).
+#[derive(Component, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MobState {
+    /// When on the server it was there: game time in milliseconds, wrapping
+    /// every [`MobState::WRAP`]. Clients pace mobs by this, not by when
+    /// states arrive.
+    pub at: u16,
+    /// In 1/64 m steps: ±512 m.
+    pub pos: [i16; 3],
+    /// A full turn in 256 steps.
+    pub yaw: u8,
+    /// In 0.1 m/s steps, up to ±12.7 m/s; only for animation.
+    pub vel: [i8; 3],
+    /// [`Pose::flags`].
+    pub flags: u8,
+}
+
+impl MobState {
+    const POS: f32 = 64.0;
+    const VEL: f32 = 10.0;
+    /// [`Self::at`] wraps every this many milliseconds.
+    pub const WRAP: f64 = 65536.0;
+
+    /// [`Self::at`] for a game time of `secs`.
+    pub fn stamp(secs: f64) -> u16 {
+        ((secs * 1000.0).round() as u64 % Self::WRAP as u64) as u16
+    }
+
+    /// How many milliseconds `at` (wrapped) is after `ms`, the nearest way
+    /// round: -32768 to 32767.
+    pub fn since(at: f64, ms: f64) -> f64 {
+        (at - ms + Self::WRAP / 2.0).rem_euclid(Self::WRAP) - Self::WRAP / 2.0
+    }
+
+    /// Whether `other` has it in the same place, facing and doing the same,
+    /// whenever that was.
+    pub fn same(&self, other: &Self) -> bool {
+        Self { at: 0, ..*self } == Self { at: 0, ..*other }
+    }
+
+    pub fn of(pose: &Pose, at: u16) -> Self {
+        let pos = |v: f32| {
+            (v * Self::POS)
+                .round()
+                .clamp(i16::MIN as f32, i16::MAX as f32) as i16
+        };
+        let vel = |v: f32| (v * Self::VEL).round().clamp(-127.0, 127.0) as i8;
+        let turn = pose.yaw.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+        Self {
+            at,
+            pos: [pos(pose.pos.x), pos(pose.pos.y), pos(pose.pos.z)],
+            yaw: ((turn * 256.0).round() as u32 % 256) as u8,
+            vel: [vel(pose.vel.x), vel(pose.vel.y), vel(pose.vel.z)],
+            flags: pose.flags,
+        }
+    }
+
+    pub fn pos(&self) -> Vec3 {
+        Vec3::new(self.pos[0] as f32, self.pos[1] as f32, self.pos[2] as f32) / Self::POS
+    }
+
+    pub fn yaw(&self) -> f32 {
+        self.yaw as f32 / 256.0 * std::f32::consts::TAU
+    }
+
+    pub fn vel(&self) -> Vec3 {
+        Vec3::new(self.vel[0] as f32, self.vel[1] as f32, self.vel[2] as f32) / Self::VEL
+    }
+
+    pub fn pose(&self) -> Pose {
+        Pose {
+            pos: self.pos(),
+            yaw: self.yaw(),
+            pitch: 0.0,
+            vel: self.vel(),
+            flags: self.flags,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mob_state_comes_back_within_a_step() {
+        for (pos, yaw) in [
+            (Vec3::new(12.34, 0.9, -33.21), 1.0),
+            (Vec3::new(-80.0, 3.5, 70.0), -2.9),
+            (Vec3::new(0.01, -0.4, 0.0), 6.2),
+        ] {
+            let pose = Pose {
+                pos,
+                yaw,
+                vel: Vec3::new(4.5, -9.0, 0.3),
+                flags: Pose::SWING,
+                ..default()
+            };
+            let back = MobState::of(&pose, 7).pose();
+            assert!(
+                back.pos.distance(pos) < 1.0 / 64.0,
+                "{pos} came back {}",
+                back.pos
+            );
+            let off = (back.yaw - yaw).rem_euclid(std::f32::consts::TAU);
+            assert!(off.min(std::f32::consts::TAU - off) <= std::f32::consts::TAU / 512.0 + 1e-4);
+            assert!(back.vel.distance(pose.vel) < 0.1);
+            assert_eq!(back.flags, Pose::SWING);
+        }
+    }
+
+    #[test]
+    fn stamps_wrap_and_compare_the_short_way_round() {
+        assert_eq!(MobState::stamp(1.5), 1500);
+        assert_eq!(MobState::stamp(65.537), 1);
+        assert_eq!(MobState::since(10.0, 65530.0), 16.0);
+        assert_eq!(MobState::since(65530.0, 10.0), -16.0);
+        assert_eq!(
+            MobState::since(2000.0, 1000.0 + 3.0 * MobState::WRAP),
+            1000.0
+        );
+    }
+}

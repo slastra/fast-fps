@@ -125,14 +125,14 @@ firewall.
 Each game the lobby starts prints a log, which the lobby passes on with the game's number
 (`[game 1] ...`), so it ends up in the container's log. Besides joins, leaves and the kill
 feed, the rules write a line for what's worth knowing after a session (`server/log.rs`), and
-every 30 seconds a status line says how each player is connected and how long the server
-takes over a frame:
+every 30 seconds a status line says how each player is connected (ping, packet loss, and what
+the server sends them a second) and how long the server takes over a frame:
 
 ```text
 [game 1] log 00:05 wave 1: 3 zombies (walker 3), 1 crack, 1 player up
 [game 1] log 00:11 wave 1 cleared after 0:05: kills shaun#0 3 (3 head); limbs 0; downs 0, revives 0, bled out 0
 [game 1] log 00:17 shaun#0 takes Bandolier
-[game 1] log 00:30 status shaun#0 25ms 0.0% 100hp; tick 3.9ms avg 15.4 max
+[game 1] log 00:30 status shaun#0 25ms 0.0% 21KB/s 100hp; tick 3.9ms avg 15.4 max
 [game 1] log 00:40 shaun#0 down to a walker in wave 2
 [game 1] log 00:40 run over at wave 2 after 0:39
 ```
@@ -143,6 +143,32 @@ Times count from the game's start. Players are named with the order they joined 
 ```sh
 ssh root@179.236.94.150 'docker service logs --since 2h -t --raw fast-fps-server-oo1d7e' | grep 'game'
 ```
+
+### Keeping a big horde in sync
+
+A survival wave can put 90 zombies on the field, and every one moves every tick. Three things
+keep that from swamping anyone's connection or spoiling their aim:
+
+- **Mobs are sent small, and by priority** (`server/netmob.rs`). A mob's position goes out as
+  a `MobState` of about 11 bytes, not its 33-byte `Pose`. Each tick at most
+  `NET_MOB_BUDGET` mobs are brought up to date, the ones owed it most first: a zombie near a
+  player earns more each tick than a far one, and one that starts a swing goes at once. With
+  90 zombies a client gets about 20 to 30 KB/s, where sending everything every tick cost
+  190 KB/s; on 2026-12-07 that much made two players' pings climb past 2 seconds from wave 6.
+- **Clients draw mobs a moment in the past** (`avatar/interp.rs`): `NET_INTERP_SECS` behind
+  the newest server tick heard, between the two states around that moment, so a late or lost
+  packet doesn't show. Other players are still eased toward their latest pose.
+- **Shots are judged where the shooter saw the mobs** (`server/lagcomp.rs`). Each shot says
+  which server tick the client was drawing; the server keeps where each mob was over the last
+  `NET_UNLAG_SECS` and tests the shot against them then. Without it a running zombie is half
+  a meter from where you aimed by the time your shot arrives. `sv_unlag 0` turns it off (for
+  tests). Players and dummies are judged where they are.
+
+A zombie's blow is still judged where the zombie really is, so one can land while it looks a
+little short of you: by the drawing delay plus half your ping.
+
+`tests/harness/net_horde_*.cfg` measures a client's traffic with 90 zombies, and
+`net_unlag_*.cfg` shoots at runners crossing the yard with and without the rewind.
 
 ### Limits
 
@@ -156,4 +182,6 @@ ssh root@179.236.94.150 'docker service logs --since 2h -t --raw fast-fps-server
 `tests/harness/online_*.cfg` runs the lobby, a game and two players on one machine.
 `online_menu_*.cfg` does it through the menu's buttons (`menu_press`), which is the same path a
 click takes, but the clicking, hovering and typing a name with a real mouse and keyboard are
-not tested. Latency, packet loss and players' home routers on the real internet are not tested.
+not tested. Latency, packet loss and players' home routers on the real internet are not tested:
+the `net_*` scenarios run over localhost, so they show the drawing delay and the traffic but
+not a real ping, Wi-Fi, or a connection that can't carry what's sent.

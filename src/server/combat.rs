@@ -18,6 +18,7 @@ use crate::{
     physics::Layer,
     server::{
         dummies::DownTimer,
+        lagcomp::{Trail, Unlag, judge_at},
         players::{OwnHitbox, PlayerClient, find_player, respawn},
         rules::{Died, Disarmed, Rules, Untouchable},
     },
@@ -134,6 +135,9 @@ pub struct Hits<'w, 's> {
     names: Query<'w, 's, &'static PlayerName>,
     armor: Query<'w, 's, &'static Armor>,
     pub owners: Query<'w, 's, &'static Player>,
+    /// Where mobs were lately, and their shapes, to judge shots as the
+    /// shooter saw them (`lagcomp.rs`).
+    pub trails: Query<'w, 's, (Entity, &'static Trail, &'static Collider)>,
     commands: Commands<'w, 's>,
     confirm: MessageWriter<'w, ToClients<HitConfirm>>,
     feed: MessageWriter<'w, ToClients<Feed>>,
@@ -373,9 +377,20 @@ pub fn blast(spatial: &SpatialQuery, hits: &mut Hits, near: &[(Entity, Vec3)], b
 /// How high above a body's center a blast aims (the chest).
 const CHEST: f32 = 0.2;
 
+/// A mob as it was when a shot was fired: where it stood and faced then
+/// and now, to test the shot against it then and move what it hit into now.
+struct Then {
+    entity: Entity,
+    pos: Vec3,
+    rot: Quat,
+    yaw: f32,
+}
+
 /// Fire `dirs` (one per pellet) from `origin`: ray cast each, damage what
 /// they hit, tell everyone who was hurt, and confirm hits to the shooter.
-/// Returns the effects for other players to draw.
+/// With `at`, a game time in seconds, mobs are hit where they were then (what the
+/// shooter saw, `lagcomp.rs`). Returns the effects for other players to
+/// draw.
 pub fn shoot(
     spatial: &SpatialQuery,
     hits: &mut Hits,
@@ -383,6 +398,7 @@ pub fn shoot(
     weapon: WeaponKind,
     origin: Vec3,
     dirs: &[Vec3],
+    at: Option<f64>,
 ) -> Vec<ShotFx> {
     let shooter_id = hits.owners.get(shooter).map(|p| p.owner).unwrap_or(0);
     let def = weapon.def();
@@ -398,6 +414,24 @@ pub fn shoot(
     let mut killed: Vec<Entity> = Vec::new();
     // One `Damaged` per target per blast: (target, summed dir, first point, result).
     let mut wounds: Vec<(Entity, Vec3, Vec3, Hurt)> = Vec::new();
+    // The mobs that have moved since then, tested by hand where they were;
+    // the ray cast below skips them.
+    let then: Vec<Then> = match at {
+        None => Vec::new(),
+        Some(tick) => hits
+            .trails
+            .iter()
+            .filter_map(|(entity, trail, _)| {
+                let (pos, yaw) = trail.at(tick)?;
+                Some(Then {
+                    entity,
+                    pos,
+                    rot: Quat::from_rotation_y(yaw),
+                    yaw,
+                })
+            })
+            .collect(),
+    };
 
     // Each shot can pass through this many targets after the first.
     let pierce = hits
@@ -417,30 +451,73 @@ pub fn shoot(
         loop {
             // Never the shooter, nor anything this shot passed through or
             // has killed already.
-            let skip = std::iter::once(shooter).chain(passed.iter().chain(&killed).copied());
+            let skip = std::iter::once(shooter)
+                .chain(passed.iter().chain(&killed).copied())
+                .chain(then.iter().map(|t| t.entity));
             let filter = filter.clone().with_excluded_entities(skip);
-            let Some(hit) = spatial.cast_ray(from, dir, SHOT_RANGE - travelled, true, &filter)
-            else {
+            let left = SHOT_RANGE - travelled;
+            let mut hit = spatial
+                .cast_ray(from, dir, left, true, &filter)
+                .map(|h| (h.entity, h.distance, h.normal, None));
+            // The rewound mobs, where they were.
+            for t in &then {
+                if passed.contains(&t.entity) || killed.contains(&t.entity) {
+                    continue;
+                }
+                let best = hit.map_or(left, |h| h.1);
+                let along = (t.pos - from).dot(*dir);
+                if along < -3.0
+                    || along > best + 3.0
+                    || (t.pos - from - *dir * along).length() > 3.0
+                {
+                    continue;
+                }
+                let Ok((.., collider)) = hits.trails.get(t.entity) else {
+                    continue;
+                };
+                if let Some((distance, n)) = collider.cast_ray(t.pos, t.rot, from, *dir, best, true)
+                    && distance < best
+                {
+                    hit = Some((t.entity, distance, n, Some(t)));
+                }
+            }
+            let Some((target, distance, hit_normal, rewound)) = hit else {
                 break;
             };
-            travelled += hit.distance;
-            let point = from + dir * hit.distance;
-            end = point;
-            normal = hit.normal;
-            let Ok((_, pose, .., own)) = hits.targets.get(hit.entity) else {
+            travelled += distance;
+            let seen = from + dir * distance;
+            end = seen;
+            normal = hit_normal;
+            let Ok((_, pose, .., own)) = hits.targets.get(target) else {
                 // The world stops a bullet.
                 break;
             };
-            let head = point.y > pose.pos.y + head_line(pose, own);
+            // Judged on the body as the shooter saw it; what follows (limbs,
+            // blood, the ragdoll's push) happens to the body where it is now.
+            let (head, point) = match rewound {
+                None => (seen.y > pose.pos.y + head_line(pose, own), seen),
+                Some(t) => {
+                    let was = Pose {
+                        pos: t.pos,
+                        yaw: t.yaw,
+                        ..*pose
+                    };
+                    let now = Quat::from_rotation_y(pose.yaw);
+                    (
+                        seen.y > t.pos.y + head_line(&was, own),
+                        pose.pos + now * (t.rot.inverse() * (seen - t.pos)),
+                    )
+                }
+            };
             let falloff = def.falloff_per_10m.powf(travelled / 10.0);
             let amount = hits.damage(shooter, weapon, head) * falloff;
-            if let Some(hurt) = hits.hurt(shooter, hit.entity, amount, head, weapon) {
+            if let Some(hurt) = hits.hurt(shooter, target, amount, head, weapon) {
                 flesh = true;
                 any_hit = true;
                 any_head |= head;
                 hits.landed.write(HitLanded {
                     attacker: shooter,
-                    target: hit.entity,
+                    target,
                     weapon,
                     amount,
                     point,
@@ -450,20 +527,20 @@ pub fn shoot(
                 });
                 if hurt.killed {
                     any_kill = true;
-                    killed.push(hit.entity);
+                    killed.push(target);
                 }
-                match wounds.iter_mut().find(|w| w.0 == hit.entity) {
+                match wounds.iter_mut().find(|w| w.0 == target) {
                     Some(w) => {
                         w.1 += dir.as_vec3();
                         w.3.killed |= hurt.killed;
                     }
-                    None => wounds.push((hit.entity, dir.as_vec3(), point, hurt)),
+                    None => wounds.push((target, dir.as_vec3(), point, hurt)),
                 }
             }
             if passed.len() >= pierce {
                 break;
             }
-            passed.push(hit.entity);
+            passed.push(target);
             from = point;
         }
         effects.push(ShotFx {
@@ -491,6 +568,7 @@ pub fn receive_fire(
     time: Res<Time>,
     mut hits: Hits,
     mut fx: MessageWriter<ToClients<ShotFx>>,
+    unlag: Res<Unlag>,
     // When each player's flintlock is loaded again, so a client can't fire it
     // faster than it reloads.
     mut loaded: Local<bevy::platform::collections::HashMap<Entity, f32>>,
@@ -527,6 +605,7 @@ pub fn receive_fire(
             message.origin,
             shooter,
         ));
+        let at = judge_at(message.view, time.elapsed_secs_f64(), &unlag);
         for effect in shoot(
             &spatial,
             &mut hits,
@@ -534,6 +613,7 @@ pub fn receive_fire(
             message.weapon,
             message.origin,
             &message.dirs,
+            at,
         ) {
             fx.write(ToClients {
                 targets: SendTargets::AllExcept(*client_id),
@@ -566,6 +646,7 @@ pub fn receive_bot_shots(
             shot.weapon,
             shot.origin,
             &[shot.dir],
+            None,
         ) {
             fx.write(ToClients {
                 targets: SendTargets::All,

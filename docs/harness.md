@@ -168,6 +168,9 @@ allows a tiny rounding error); anything else compares as text, ignoring case, wi
 | `sens`, `fov` | view settings |
 | `sky` | `night`, `dusk`, `dawn` or `day` |
 | `name`, `time`, `fps` | your name, game seconds since start, frame rate |
+| `hits`, `head_hits` | hits the server has confirmed to you, and how many were to the head |
+| `net_kbps`, `net_rtt`, `net_loss` | as a client: what arrives a second (KB/s), the round trip (ms), packet loss (%); all 0 otherwise |
+| `mob_fastest` | as a client: the fastest any mob has been drawn moving across the ground from one frame to the next (m/s); a jump in what's drawn shows as an impossible speed |
 
 To check something of your own, publish it from any system and it becomes a key:
 

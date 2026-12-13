@@ -29,6 +29,7 @@ use bevy_enhanced_input::prelude::{Action, ActionMock, ContextActivity, MockSpan
 
 use crate::{
     console::{ConsoleAppExt, ConsoleCommand, Print, ScriptHold},
+    net::{Dead, Mob},
     player::{LocalPlayer, PlayerInput, ViewRig},
     weapon::ScriptedFire,
 };
@@ -39,8 +40,9 @@ pub(super) fn plugin(app: &mut App) {
     // anything written later in the frame is lost.
     app.init_resource::<Spin>()
         .init_resource::<PendingLook>()
+        .init_resource::<AimMob>()
         .add_systems(Update, scene_commands)
-        .add_systems(PreUpdate, spin)
+        .add_systems(PreUpdate, (spin, aim_mob).chain())
         .add_plugins((
             switches::plugin,
             probe::plugin,
@@ -57,6 +59,11 @@ pub(super) fn plugin(app: &mut App) {
     )
     .console_command("tp", "<x> <y> <z>", "teleport your character")
     .console_command("look", "<yaw> <pitch>", "set view angles in degrees")
+    .console_command(
+        "aim_mob",
+        "<0|1>",
+        "keep aiming at the nearest living mob's head (for tests)",
+    )
     .console_command("spin", "<deg/s>", "turn steadily; 0 stops")
     .console_command(
         "walk",
@@ -82,6 +89,11 @@ struct Spin(f32);
 
 #[derive(Resource, Default)]
 struct PendingLook(Option<Quat>);
+
+/// `aim_mob 1`: keep the view on the nearest living mob's head, as it's drawn
+/// here, so a test's shots go where a player would aim.
+#[derive(Resource, Default)]
+struct AimMob(bool);
 
 pub(super) fn shot_path(name: &str) -> PathBuf {
     let name = if name.ends_with(".png") {
@@ -114,6 +126,7 @@ fn scene_commands(
     >,
     movement: Query<Entity, With<Action<Movement>>>,
     jump: Query<Entity, With<Action<Jump>>>,
+    mut aim: ResMut<AimMob>,
 ) {
     for cmd in cmds.read() {
         let numbers: Vec<f32> = cmd.args.iter().filter_map(|a| a.parse().ok()).collect();
@@ -152,6 +165,7 @@ fn scene_commands(
                     0.0,
                 ));
             }
+            "aim_mob" => aim.0 = cmd.arg(0) != Some("0"),
             "fire" => scripted_fire.primary += numbers.first().map_or(1, |n| *n as u32),
             "fire_alt" => scripted_fire.alt += numbers.first().map_or(1, |n| *n as u32),
             "fire_hold" => {
@@ -197,6 +211,28 @@ fn scene_commands(
             _ => {}
         }
     }
+}
+
+/// Turn the view to the nearest living mob's head ([`AimMob`]).
+fn aim_mob(
+    aim: Res<AimMob>,
+    mobs: Query<&Transform, (With<Mob>, Without<Dead>, Without<ViewRig>)>,
+    mut camera: Single<(&mut Transform, &GlobalTransform), (With<ViewRig>, Without<LocalPlayer>)>,
+) {
+    if !aim.0 {
+        return;
+    }
+    let (rotation, eye) = &mut *camera;
+    let eye = eye.translation();
+    let Some(head) = mobs
+        .iter()
+        .map(|m| m.translation + Vec3::Y * 0.68)
+        .min_by(|a, b| a.distance(eye).total_cmp(&b.distance(eye)))
+    else {
+        return;
+    };
+    let d = (head - eye).normalize_or_zero();
+    rotation.rotation = Quat::from_euler(EulerRot::YXZ, (-d.x).atan2(-d.z), d.y.asin(), 0.0);
 }
 
 fn spin(

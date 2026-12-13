@@ -352,6 +352,8 @@ fn probe(
         mobs.iter().map(|m| m.1.lost.count_ones()).sum::<u32>(),
     );
     probe.set("severed", severed.iter().count());
+    // Every living mob this machine has, as it's drawn here.
+    probe.set("mobs", mobs.iter().count());
     // Puddles of a bloater's goo.
     probe.set("goo", goo.iter().count());
     probe.set(

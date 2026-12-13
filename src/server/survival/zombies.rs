@@ -749,6 +749,12 @@ fn zombie(born: Born) -> impl Bundle {
         )
     };
     let speed = speed * pace;
+    let pose = Pose {
+        pos,
+        yaw,
+        flags: walking_flags(id),
+        ..default()
+    };
     (
         Name::new(k.name),
         Replicated,
@@ -760,12 +766,7 @@ fn zombie(born: Born) -> impl Bundle {
         },
         PlayerName(k.name.into()),
         Health(health),
-        Pose {
-            pos,
-            yaw,
-            flags: walking_flags(id),
-            ..default()
-        },
+        pose,
         Transform::from_translation(pos),
         hitbox(),
         Zombie {

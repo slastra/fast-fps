@@ -101,7 +101,10 @@ pub(super) fn plugin(app: &mut App) {
                 animate_gun,
                 hit_confirms,
             )
-                .chain(),
+                .chain()
+                // A shot says which moment of the server's mobs is on screen
+                // (`Fire::view`): the one drawn last frame.
+                .before(crate::avatar::interp::DrawMobs),
         )
         .add_systems(Update, show_avatar_guns);
 
