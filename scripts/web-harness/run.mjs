@@ -7,6 +7,9 @@
 // The game prints every console line to the browser console with a
 // "[fast-fps] " prefix (console/mod.rs); those become console.txt. Other
 // browser messages go to browser.log. `screenshot` saves are downloads.
+//
+// `echo @hide_tab` in a script hides the game's tab, as a player switching
+// tabs would (simulated, see below), and `echo @show_tab` shows it again.
 
 import { chromium } from "playwright-core";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -45,12 +48,20 @@ const browser = context;
 const page = context.pages()[0] ?? (await context.newPage());
 
 let quit = false;
-page.on("console", (msg) => {
+page.on("console", async (msg) => {
   const text = msg.text();
   if (text.startsWith(PREFIX)) {
     const line = text.slice(PREFIX.length);
     log("console.txt", line);
     if (line === "] quit") quit = true;
+    if (line === "@hide_tab") {
+      await page.evaluate(() => window.__hide(true));
+      log("browser.log", "hid the game's tab");
+    }
+    if (line === "@show_tab") {
+      await page.evaluate(() => window.__hide(false));
+      log("browser.log", "showed the game's tab");
+    }
   } else {
     log("browser.log", `${msg.type()}: ${text}`);
   }
@@ -58,6 +69,32 @@ page.on("console", (msg) => {
 page.on("pageerror", (e) => log("browser.log", `pageerror: ${e.message}`));
 page.on("download", async (download) => {
   await download.saveAs(join(out, download.suggestedFilename()));
+});
+
+// What a browser does to a hidden tab, for `echo @hide_tab`: no more
+// animation frames (the ones asked for wait until it's shown), `hidden`, and
+// a visibilitychange event. Playwright can't make a real background tab: a
+// new page opens as a second window, and under sway Chrome never learns
+// that a window is out of sight.
+await page.addInitScript(() => {
+  const raf = window.requestAnimationFrame.bind(window);
+  let hidden = false;
+  let held = [];
+  Object.defineProperty(document, "hidden", { get: () => hidden });
+  Object.defineProperty(document, "visibilityState", {
+    get: () => (hidden ? "hidden" : "visible"),
+  });
+  window.requestAnimationFrame = (run) =>
+    raf((t) => (hidden ? held.push(run) : run(t)));
+  window.__hide = (on) => {
+    hidden = on;
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (!on) {
+      const due = held;
+      held = [];
+      for (const run of due) raf(run);
+    }
+  };
 });
 
 await page.goto(url);

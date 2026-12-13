@@ -263,8 +263,10 @@ HARNESS_BIN=target/release/fast-fps scripts/harness.sh tests/harness/smoke.cfg
 `scripts/web-harness.sh` runs the same scripts in the browser version, in Chrome, with the
 same rules for passing; `-c DIR` shares the browser's storage between scripts, like `-c` here.
 [web.md](web.md) explains it. `smoke.cfg`, `duel.cfg`, `web.cfg` and the settings pair pass
-there. With `-L` the page comes from a local lobby, for online scripts: `web_online.cfg` plays
-a duel over WebTransport against a bot.
+there, and so does `web_hidden.cfg` (the game keeps going in a hidden tab). With `-L` the
+page comes from a local lobby, for online scripts: `web_online.cfg` plays a duel over
+WebTransport against a bot, and `web_hidden_online.cfg` stays connected through a hidden
+tab. `echo @hide_tab` and `echo @show_tab` hide and show the game's tab.
 
 A browser and a native player in one game take both harnesses at once (not in the suite, which
 runs one thing at a time):

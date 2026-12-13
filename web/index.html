@@ -79,6 +79,53 @@
     document.getElementById("game").focus();
   });
 
+  // The game runs one step per animation frame, and a browser stops giving
+  // those to a hidden tab: a player who switched tabs froze, and online the
+  // server lost them (100% loss, seconds of ping) until they came back.
+  // While the page is hidden, a worker's timer stands in for the frame
+  // clock, 30 times a second. Browsers don't throttle a worker the way they
+  // do a hidden page; winit's own WaitUntilStrategy::Worker relies on that.
+  {
+    const native = window.requestAnimationFrame.bind(window);
+    const cancelNative = window.cancelAnimationFrame.bind(window);
+    const waiting = new Map(); // our id -> { run, nativeId }
+    let next = 1;
+    const onNative = (id) => (t) => {
+      const w = waiting.get(id);
+      if (w) { waiting.delete(id); w.run(t); }
+    };
+    const ticker = new Worker(URL.createObjectURL(new Blob(
+      ["setInterval(() => postMessage(0), 33)"], { type: "text/javascript" })));
+    ticker.onmessage = () => {
+      if (!document.hidden || !waiting.size) return;
+      const due = [...waiting.values()];
+      waiting.clear();
+      const now = performance.now();
+      for (const w of due) {
+        if (w.nativeId) cancelNative(w.nativeId);
+        w.run(now);
+      }
+    };
+    window.requestAnimationFrame = (run) => {
+      const id = next++;
+      waiting.set(id, { run, nativeId: document.hidden ? 0 : native(onNative(id)) });
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      const w = waiting.get(id);
+      if (!w) return;
+      waiting.delete(id);
+      if (w.nativeId) cancelNative(w.nativeId);
+    };
+    // Shown again: anything asked for while hidden goes back to the browser.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      for (const [id, w] of waiting) {
+        if (!w.nativeId) w.nativeId = native(onNative(id));
+      }
+    });
+  }
+
   if (!navigator.gpu) {
     say("This browser has no WebGPU, which the game needs. " +
         "Try a recent Chrome or Edge.");

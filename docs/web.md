@@ -62,6 +62,17 @@ Elsewhere:
   Other browsers get a plain message saying so.
 - **Nothing is loaded at run time.** The sounds and the HUD font are built into the program.
 - **`std::time::Instant` panics in a browser.** Use `bevy::platform::time::Instant`.
+- **A hidden tab keeps playing.** A browser stops animation frames in a background tab, and
+  the game steps once per frame, so a player who switched tabs froze; online, the server saw
+  100% loss and seconds of ping until they came back. `web/index.html` stands a worker's
+  timer in for the frame clock while the page is hidden, at 30 steps a second.
+  `web_hidden.cfg` and `web_hidden_online.cfg` (with `-L`) test it, by simulating what a
+  browser does to a hidden tab: Playwright can't make a real background tab under sway.
+- **No threads, on purpose.** Bevy's browser build runs on one thread. Threads in wasm need
+  shared memory (cross-origin isolation headers on the page, a nightly toolchain with atomics)
+  and Bevy's support is experimental, with rendering kept on the main thread anyway. A crowd
+  of 22 zombies on a downed player holds 54 to 60 fps in Chrome on the desk machine, so it
+  isn't needed yet.
 - **Sound starts on the first click.** Browsers keep audio off until the page is clicked;
   `web/index.html` wakes the game's audio then.
 - **Shaders compile when first needed,** so the first seconds and the first shot or explosion
@@ -95,6 +106,7 @@ does. The game prints its console to the browser's console with a `[fast-fps] ` 
 which becomes `console.txt`; `screenshot` saves arrive as downloads. `-n` skips the build,
 `-v` shows the browser in a window. With `-L` the page comes from a local lobby instead, so
 online scripts work: `scripts/web-harness.sh -L tests/harness/web_online.cfg` starts a duel
-over WebTransport and beats a bot.
+over WebTransport and beats a bot. `echo @hide_tab` and `echo @show_tab` in a script hide
+and show the game's tab (`scripts/web-harness/run.mjs`).
 
 CI checks that the game still compiles for wasm (`.github/workflows/ci.yaml`).
